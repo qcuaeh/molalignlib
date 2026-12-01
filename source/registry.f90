@@ -54,15 +54,15 @@ end type
 
 contains
 
-subroutine allocate_register(register, max_recs)
+subroutine allocate_register(register, max_records)
    type(register_t), intent(inout) :: register
-   integer(IK), intent(in) :: max_recs
+   integer(IK), intent(in) :: max_records
 
-   if (max_recs < 1) then
-      error stop 'max_recs is less than 1'
+   if (max_records < 1) then
+      error stop 'max_records is less than 1'
    end if
 
-   allocate (register%records(max_recs))
+   allocate (register%records(max_records))
 end subroutine
 
 subroutine reset_register(register)

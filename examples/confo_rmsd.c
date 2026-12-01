@@ -190,11 +190,11 @@ static void print_usage(const char *prog)
         "  -mirror           Reflect molecule 2 (x -> -x) before comparison\n"
         "  -rebond           Derive the bonds from the geometry instead of the files\n"
         "  -bondtol TOL      Bond-detection tolerance of -rebond (default: %.1f Angstrom)\n"
-        "  -usebondtype      Also match bond types (single, double, triple, aromatic)\n"
+        "  -usebondtype     Also match bond types (single, double, triple, aromatic)\n"
         "  -minfreq N        Convergence threshold of the search (default: 100)\n"
         "  -maxtrials N      Stop after at most N random orientations (default: 10000)\n"
         "  -maxfrags N       Maximum number of molecular fragments (default: 1)\n"
-        "  -maxrecs N        Return up to N ranked solutions (default: 1)\n"
+        "  -maxrecords N     Return up to N ranked solutions (default: 1)\n"
         "  -printstats       Print search statistics (with -align -remap)\n"
         "  -printassigntree  Print the assignment tree (with -remap)\n"
         "  -random           Seed the random-number generator from the clock\n"
@@ -205,7 +205,7 @@ static void print_usage(const char *prog)
 static const char *error_message(int error_code)
 {
     switch (error_code) {
-    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecs must be at least 1";
+    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecords must be at least 1";
     case MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
     case MOLALIGN_ERROR_NOT_ISOMERS:            return "The molecules have different atoms";
     case MOLALIGN_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
@@ -225,7 +225,7 @@ int main(int argc, char **argv)
     bool mirror = false, rebond = false, usebondtype = false;
     bool printstats = false, printassigntree = false, random = false;
     double bond_tol = MOLALIGN_BOND_TOL_DEFAULT;
-    int min_freq = 100, max_trials = 10000, max_frags = 1, max_recs = 1;
+    int min_freq = 100, max_trials = 10000, max_frags = 1, max_records = 1;
     bool coords_out = false;
     const char *paths[2];
     int n_paths = 0;
@@ -251,12 +251,12 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-minfreq") && has_value)   min_freq = atoi(argv[++i]);
         else if (!strcmp(a, "-maxtrials") && has_value) max_trials = atoi(argv[++i]);
         else if (!strcmp(a, "-maxfrags") && has_value)  max_frags = atoi(argv[++i]);
-        else if (!strcmp(a, "-maxrecs") && has_value)   max_recs = atoi(argv[++i]);
+        else if (!strcmp(a, "-maxrecords") && has_value)   max_records = atoi(argv[++i]);
         else if (a[0] != '-' && n_paths < 2)            paths[n_paths++] = a;
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
     if (n_paths != 2) { fprintf(stderr, "Two MOL/SDF files are required\n"); return 1; }
-    if (max_recs < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
+    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
 
     int n_atoms1, n_atoms2, n_bonds1, n_bonds2;
     int *atom_data1, *atom_data2, *bond_data1, *bond_data2;
@@ -264,14 +264,14 @@ int main(int argc, char **argv)
     if (read_sdf(paths[0], &n_atoms1, &atom_data1, &coords1, &n_bonds1, &bond_data1)) return 1;
     if (read_sdf(paths[1], &n_atoms2, &atom_data2, &coords2, &n_bonds2, &bond_data2)) return 1;
 
-    /* Output buffers for up to max_recs records. Each permutation has
+    /* Output buffers for up to max_records records. Each permutation has
      * n_padding = max(n_atoms1, n_atoms2) entries: with -heavy the molecules
      * may have different numbers of hydrogens, and the smaller one is then
      * padded with padding atoms. */
     int n_padding = n_atoms1 > n_atoms2 ? n_atoms1 : n_atoms2;
-    double *rmsd_list      = malloc((size_t)max_recs * sizeof(double));
-    int    *mapping_list   = malloc((size_t)max_recs * n_padding * sizeof(int));
-    double *transform_list = malloc((size_t)max_recs * 16 * sizeof(double));
+    double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
+    int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));
+    double *transform_list = malloc((size_t)max_records * 16 * sizeof(double));
     int n_records, error_code;
     if (!rmsd_list || !mapping_list || !transform_list) { fprintf(stderr, "Out of memory\n"); return 1; }
 
@@ -281,11 +281,11 @@ int main(int argc, char **argv)
         n_atoms1, atom_data1, coords1, n_bonds1, bond_data1,
         n_atoms2, atom_data2, coords2, n_bonds2, bond_data2,
         align, remap, heavy, massweight,
-        mirror, /*useatomtype_flag=*/false, rebond, bond_tol,
+        mirror, /*useatomlabel_flag=*/false, rebond, bond_tol,
         usebondtype,
         printstats, printassigntree, random,
         min_freq, max_trials, max_frags,
-        max_recs,
+        max_records,
         rmsd_list, mapping_list,
         transform_list, &n_records, &error_code);
 

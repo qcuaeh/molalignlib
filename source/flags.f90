@@ -23,7 +23,7 @@ logical(LK) :: rebond_flag
 logical(LK) :: usebondtype_flag
 logical(LK) :: random_flag
 logical(LK) :: mirror_flag
-logical(LK) :: useatomtype_flag
+logical(LK) :: useatomlabel_flag
 logical(LK) :: heavy_flag
 logical(LK) :: massweight_flag
 logical(LK) :: align_flag

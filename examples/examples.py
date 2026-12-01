@@ -166,7 +166,7 @@ for heavy_only in (False, True):
 # %% [markdown]
 # ## 8. Several ranked solutions for atom clusters
 #
-# With `align=True, remap=True`, `max_recs=N` returns a list of up to *N* distinct solutions, best first. Pruning (`prune=True`) skips pairings between atoms with incompatible environments; it needs a tolerance `prune_tol` (Å).
+# With `align=True, remap=True`, `max_records=N` returns a list of up to *N* distinct solutions, best first. Pruning (`prune=True`) skips pairings between atoms with incompatible environments; it needs a tolerance `prune_tol` (Å).
 
 # %%
 # Example 8 - Retrieve multiple mappings, comparing as unstructured clusters
@@ -175,7 +175,7 @@ mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
 # Ask for the top 5 lowest RMSD mappings
-results = mol0.ato_rmsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_recs=5)
+results = mol0.ato_rmsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_records=5)
 
 for i, result in enumerate(results, start=1):
     print(f'Mapping {i} RMSD = {result.rmsd:.4f}')
@@ -327,7 +327,7 @@ except ValueError as error:
 # %% [markdown]
 # ## 13. Atom labels
 #
-# Every atom carries an integer label (0 by default). With `use_atom_type=True`, atoms are only matched with atoms of the same element *and* label. Here four argon atoms sit on the corners of a 2 Å × 1 Å rectangle: the same coordinates, labelled by rows in `a` and by columns in `b`.
+# Every atom carries an integer label (0 by default). With `use_atom_label=True`, atoms are only matched with atoms of the same element *and* label. Here four argon atoms sit on the corners of a 2 Å × 1 Å rectangle: the same coordinates, labelled by rows in `a` and by columns in `b`.
 
 # %%
 # Example 13 - Restrict matching with labels
@@ -337,9 +337,9 @@ a = Molecule.from_symbols(['Ar'] * 4, rectangle, labels=[1, 1, 2, 2], name='rows
 b = Molecule.from_symbols(['Ar'] * 4, rectangle, labels=[1, 2, 2, 1], name='columns')
 print('atom_data of a (atomic number, label):', a.atom_data.tolist())
 
-for use_atom_type in (False, True):
-    result = a.ato_rmsd(b, align=True, remap=True, use_atom_type=use_atom_type)
-    print(f'use_atom_type={use_atom_type!s:5}  RMSD = {result.rmsd:.4f}  mapping = {result.mapping}')
+for use_atom_label in (False, True):
+    result = a.ato_rmsd(b, align=True, remap=True, use_atom_label=use_atom_label)
+    print(f'use_atom_label={use_atom_label!s:5}  RMSD = {result.rmsd:.4f}  mapping = {result.mapping}')
 
 # %% [markdown]
 # ## 14. Complexes with several fragments

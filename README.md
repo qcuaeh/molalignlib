@@ -128,11 +128,11 @@ atormsd file1 file2 [options]
 |--------|----------|-------------|
 | -align | | Align atoms to minimise the RMSD |
 | -remap | | Remap atoms to minimise the RMSD |
-| -useatomtype | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
+| -useatomlabel | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
 | -prune | TOL | Skip pairings between atoms with incompatible environments, with tolerance *TOL* Å (only with `-remap`; see [Pruning](#pruning-atormsd)) |
 | -minfreq | N | Stop once the best solution has been found *N* times (default: 10) |
 | -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
-| -maxrecs | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
+| -maxrecords | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
 | -printmapping | | Print the atom permutation after each RMSD |
 | -coords | FORMAT | Write molecule 2, reordered (and aligned with `-align`) to match molecule 1, to stdout in *FORMAT* (`xyz`, `sdf` or `mol2`) instead of printing the results (see [Command-line Programs](#command-line-programs)) |
 | -heavy | | Ignore hydrogen atoms |
@@ -149,7 +149,7 @@ atormsd mol1.xyz mol2.xyz
 atormsd mol1.xyz mol2.xyz -align -remap -printmapping
 
 # Remap with pruning, keep the 3 best solutions
-atormsd mol1.xyz mol2.xyz -align -remap -prune 0.5 -maxrecs 3
+atormsd mol1.xyz mol2.xyz -align -remap -prune 0.5 -maxrecords 3
 
 # Write the aligned and reordered molecule 2 to a new file
 atormsd mol1.xyz mol2.xyz -align -remap -coords xyz > mol2_coords.xyz
@@ -169,14 +169,14 @@ XYZ files have no bond table, so use `-rebond` with them.
 |--------|----------|-------------|
 | -align | | Align atoms to minimise the RMSD |
 | -remap | | Remap atoms to minimise the RMSD |
-| -useatomtype | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
+| -useatomlabel | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
 | -rebond | | Derive connectivity from interatomic distances instead of the file's bond table: atoms are bonded when closer than the sum of their covalent radii plus a tolerance (see `-bondtol`) |
 | -bondtol | TOL | Bond-detection tolerance of `-rebond`, in Å (default: 0.4) |
 | -usebondtype | | Also match bond types from the files (see [Bond types](#bond-types)). No effect with `-rebond` |
 | -minfreq | N | Convergence threshold of the stochastic search (default: 100, the validated value; see [Search strategy](#search-strategy)) |
 | -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
 | -maxfrags | N | Maximum number of molecular fragments per molecule (default: 1; see [Molecular fragments](#molecular-fragments)) |
-| -maxrecs | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
+| -maxrecords | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
 | -printmapping | | Print the atom permutation after each RMSD |
 | -printassigntree | | Print the assignment tree and its combination counts (only with `-remap`) |
 | -coords | FORMAT | Same as for [atormsd](#atormsd) |
@@ -235,12 +235,12 @@ ifx -nofor-main program.o -o program -L build/source -lmolalign
 
 ### Inputs and outputs
 
-- **Atom data:** a flat `int` array of length `n_atoms*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`). There is no dummy element, so leave dummy atoms out. `label` is a user-defined integer (`0` for unlabelled), used with `useatomtype_flag`.
+- **Atom data:** a flat `int` array of length `n_atoms*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`). There is no dummy element, so leave dummy atoms out. `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
 - **Coordinates:** a flat `double` array of length `n_atoms*3`, row-major: `[x_0, y_0, z_0, x_1, ...]`.
-- **Records:** with `max_recs > 1`, up to that many ranked solutions are returned (best first); `n_records` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_recs` records.
-- **`rmsd_list`:** `max_recs` RMSD values (Å).
-- **`mapping_list`:** `max_recs*n_padding` **0-based** indices, with `n_padding = max(n_atoms1, n_atoms2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
-- **`transform_list`:** `max_recs*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
+- **Records:** with `max_records > 1`, up to that many ranked solutions are returned (best first); `n_records` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_records` records.
+- **`rmsd_list`:** `max_records` RMSD values (Å).
+- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atoms1, n_atoms2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
+- **`transform_list`:** `max_records*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
 
 ### ato_rmsd
 
@@ -249,15 +249,15 @@ void ato_rmsd(
     int n_atoms1, const int *atom_data1, const double *coords1,
     int n_atoms2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
-    bool mirror_flag, bool useatomtype_flag,
+    bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
     bool prune_flag, double prune_tol, int min_freq, int max_trials,
-    int max_recs,
+    int max_records,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_records, int *error_code);
 ```
 
-The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` (Å) is required when `prune_flag` is true and ignored otherwise; `min_freq`, `max_trials` and `max_recs` must be at least 1 (the program defaults are 10, 10000 and 1).
+The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` (Å) is required when `prune_flag` is true and ignored otherwise; `min_freq`, `max_trials` and `max_records` must be at least 1 (the program defaults are 10, 10000 and 1).
 
 ```c
 #include <stdio.h>
@@ -289,7 +289,7 @@ int main(void)
         /*mirror=*/false, /*label=*/false,
         /*stats=*/false, /*random=*/false,
         /*prune_flag=*/false, /*prune_tol=*/0.0, /*min_freq=*/10, /*max_trials=*/10000,
-        /*max_recs=*/5,
+        /*max_records=*/5,
         rmsd_list, mapping_list,
         transform_list, &n_records, &error_code);
 
@@ -309,16 +309,16 @@ void confo_rmsd(
     int n_atoms2, const int *atom_data2, const double *coords2,
     int n_bonds2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
-    bool mirror_flag, bool useatomtype_flag, bool rebond_flag, double bond_tol,
+    bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
     bool usebondtype_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
     int min_freq, int max_trials, int max_frags,
-    int max_recs,
+    int max_records,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_records, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bonds*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bonds = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_recs` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice).
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bonds*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bonds = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice).
 
 ```c
 #include <stdio.h>
@@ -353,7 +353,7 @@ int main(void)
         /*usebondtype_flag=*/false,
         /*stats=*/false, /*printassigntree_flag=*/false, /*random=*/false,
         /*min_freq=*/100, /*max_trials=*/10000, /*max_frags=*/1,
-        /*max_recs=*/1,
+        /*max_records=*/1,
         rmsd_list, mapping_list,
         transform_list, &n_records, &error_code);
 
@@ -365,9 +365,9 @@ int main(void)
 
 ### Demo programs
 
-`examples/ato_rmsd.c` is a minimal program built on `ato_rmsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the `ato_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomtype`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecs`, `-printstats`, `-random`), and running it without arguments lists them.
+`examples/ato_rmsd.c` is a minimal program built on `ato_rmsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the `ato_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`), and running it without arguments lists them.
 
-`examples/confo_rmsd.c` does the same with `confo_rmsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the `confo_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecs`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomtype`.
+`examples/confo_rmsd.c` does the same with `confo_rmsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the `confo_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
 
 
 Python Bindings
@@ -442,7 +442,7 @@ mol = Molecule.from_symbols(["C", "O", "H", "H"], np.zeros((4, 3)), bond_data=bo
 mol = Molecule.from_numbers([6, 8, 1, 1], np.zeros((4, 3)), bond_data=bond_data)
 ```
 
-`from_symbols` and `from_numbers` accept `labels=` (one integer per atom, default 0) for use with `use_atom_type=True`, and `name=` (default `"molecule"`). Molecules read from files are unlabelled and named after the file stem (plus the frame index with `read_frames`).
+`from_symbols` and `from_numbers` accept `labels=` (one integer per atom, default 0) for use with `use_atom_label=True`, and `name=` (default `"molecule"`). Molecules read from files are unlabelled and named after the file stem (plus the frame index with `read_frames`).
 
 #### Bond types
 
@@ -503,14 +503,14 @@ print(result.rmsd)
 | **heavy_only** | `bool` | `False` | Exclude hydrogen atoms |
 | **mass_weight** | `bool` | `False` | Weight each atom by its atomic mass |
 | **mirror** | `bool` | `False` | Reflect `other` before comparison |
-| **use_atom_type** | `bool` | `False` | Only match atoms with the same label |
+| **use_atom_label** | `bool` | `False` | Only match atoms with the same label |
 | **print_stats** | `bool` | `False` | Print search statistics |
 | **random** | `bool` | `False` | Seed the random-number generator from the system clock |
 | **prune** | `bool` | `False` | Skip pairings between atoms with incompatible environments (see [Pruning](#pruning-atormsd)) |
 | **prune_tol** | `float` | `None` | Pruning tolerance (Å); required when `prune=True` |
 | **min_freq** | `int` | `10` | Stop once the best solution has been found this many times |
 | **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
-| **max_recs** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
+| **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
 
 ### Molecule.confo_rmsd
 
@@ -538,7 +538,7 @@ result = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
 | **heavy_only** | `bool` | `False` | Exclude hydrogen atoms |
 | **mass_weight** | `bool` | `False` | Weight each atom by its atomic mass |
 | **mirror** | `bool` | `False` | Reflect `other` before comparison |
-| **use_atom_type** | `bool` | `False` | Only match atoms with the same label |
+| **use_atom_label** | `bool` | `False` | Only match atoms with the same label |
 | **rebond** | `bool` | `False` | Infer connectivity from geometry: atoms are bonded when closer than the sum of their covalent radii plus `bond_tol` |
 | **bond_tol** | `float` | `None` | Bond-detection tolerance (Å); `None` means `BOND_TOL_DEFAULT` (0.4, the default of `-bondtol`). Ignored without `rebond=True` |
 | **use_bond_type** | `bool` | `False` | Also match bond types (see [Bond types](#bond-types-1)). No effect with `rebond=True` |
@@ -548,7 +548,7 @@ result = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
 | **min_freq** | `int` | `100` | Convergence threshold of the stochastic search; 100 is the validated value (see [Search strategy](#search-strategy)) |
 | **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
 | **max_frags** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
-| **max_recs** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
+| **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
 
 In both methods, integer parameters below 1, `prune=True` without `prune_tol`, and any error reported by the library (e.g. molecules that are not isomers, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
 
@@ -569,10 +569,10 @@ result = mol0.confo_rmsd(mol1, align=True, remap=True)
 result.apply_to(mol1).write("aligned.sdf")
 ```
 
-When `max_recs` is given (even as 1), a list of up to that many `RMSDResult` objects is returned instead, best first. It only has more than one element with `align=True, remap=True`, and it may be shorter than requested:
+When `max_records` is given (even as 1), a list of up to that many `RMSDResult` objects is returned instead, best first. It only has more than one element with `align=True, remap=True`, and it may be shorter than requested:
 
 ```python
-results = mol0.ato_rmsd(mol1, align=True, remap=True, max_recs=5)
+results = mol0.ato_rmsd(mol1, align=True, remap=True, max_records=5)
 for i, result in enumerate(results):
     print(f"Solution {i}: RMSD = {result.rmsd:.4f} Å")
 ```

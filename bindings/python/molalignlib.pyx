@@ -46,12 +46,12 @@ bonded when closer than the sum of their covalent radii plus bond_tol
 -rebond option of the command-line programs.
 
 RMSDResult
-    Return value of both methods. By default (max_recs not given) only
+    Return value of both methods. By default (max_records not given) only
     the single best solution is computed and returned as one RMSDResult.
-    When max_recs is given explicitly, a list of up to max_recs
+    When max_records is given explicitly, a list of up to max_records
     RMSDResult objects is returned instead, best first (even when
-    max_recs=1, which gives a list of length 1). The returned list may
-    be shorter than max_recs if the library did not find that many
+    max_records=1, which gives a list of length 1). The returned list may
+    be shorter than max_records if the library did not find that many
     distinct solutions.
 """
 
@@ -94,10 +94,10 @@ cdef extern from "molalign.h":
         int n_atoms1, const int *atom_data1, const double *coords1,
         int n_atoms2, const int *atom_data2, const double *coords2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
-        bint mirror_flag, bint useatomtype_flag,
+        bint mirror_flag, bint useatomlabel_flag,
         bint printstats_flag, bint random_flag,
         bint prune_flag, double prune_tol, int min_freq, int max_trials,
-        int max_recs,
+        int max_records,
         double *rmsd_list, int *mapping_list,
         double *transform_list, int *n_records, int *error_code)
 
@@ -107,11 +107,11 @@ cdef extern from "molalign.h":
         int n_atoms2, const int *atom_data2, const double *coords2,
         int n_bonds2, const int *bond_data2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
-        bint mirror_flag, bint useatomtype_flag, bint rebond_flag, double bond_tol,
+        bint mirror_flag, bint useatomlabel_flag, bint rebond_flag, double bond_tol,
         bint usebondtype_flag,
         bint printstats_flag, bint printassigntree_flag, bint random_flag,
         int min_freq, int max_trials, int max_frags,
-        int max_recs,
+        int max_records,
         double *rmsd_list, int *mapping_list,
         double *transform_list, int *n_records, int *error_code)
 
@@ -205,17 +205,17 @@ cdef _raise_on_error(int err, str func_name):
         )
 
 
-cdef int _alloc_buffers(int max_recs, int n_atoms,
+cdef int _alloc_buffers(int max_records, int n_atoms,
                          double **rmsd_list, int **mapping_list,
                          double **transform_list) except -1:
     """
-    Allocate the three output buffers for max_recs records of n_atoms
+    Allocate the three output buffers for max_records records of n_atoms
     mapping entries. Returns 0; on failure frees any allocated buffer and
     raises MemoryError.
     """
-    rmsd_list[0]      = <double *>malloc(max_recs * sizeof(double))
-    mapping_list[0]  = <int *>malloc(max_recs * n_atoms * sizeof(int))
-    transform_list[0] = <double *>malloc(max_recs * 16 * sizeof(double))
+    rmsd_list[0]      = <double *>malloc(max_records * sizeof(double))
+    mapping_list[0]  = <int *>malloc(max_records * n_atoms * sizeof(int))
+    transform_list[0] = <double *>malloc(max_records * 16 * sizeof(double))
 
     if rmsd_list[0] == NULL or mapping_list[0] == NULL or transform_list[0] == NULL:
         if rmsd_list[0] != NULL: free(rmsd_list[0])
@@ -257,14 +257,14 @@ def _ato_rmsd(
     bint   heavy_flag,
     bint   massweight_flag,
     bint   mirror_flag,
-    bint   useatomtype_flag,
+    bint   useatomlabel_flag,
     bint   printstats_flag,
     bint   random_flag,
     bint   prune_flag,
     prune_tol,
     int    min_freq,
     int    max_trials,
-    int    max_recs = 1,
+    int    max_records = 1,
 ):
     """
     Thin wrapper around the C ``ato_rmsd`` function (see molalign.h
@@ -280,7 +280,7 @@ def _ato_rmsd(
     min_freq, max_trials : int
         Convergence frequency and maximum number of random orientations of
         the search; both must be >= 1.
-    max_recs : int, default 1
+    max_records : int, default 1
         Maximum number of ranked candidate solutions to return (>= 1).
         Records beyond the first are only ever produced when both
         ``align_flag`` and ``remap_flag`` are true; otherwise exactly one
@@ -303,11 +303,11 @@ def _ato_rmsd(
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_records`` (<= max_recs) is however many distinct solutions the
+    ``n_records`` (<= max_records) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
-    _validate_counts(min_freq=min_freq, max_trials=max_trials, max_recs=max_recs)
+    _validate_counts(min_freq=min_freq, max_trials=max_trials, max_records=max_records)
 
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
@@ -331,7 +331,7 @@ def _ato_rmsd(
     cdef double *rmsd_list
     cdef int    *mapping_list
     cdef double *transform_list
-    _alloc_buffers(max_recs, n_padding, &rmsd_list, &mapping_list, &transform_list)
+    _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
         ato_rmsd(
@@ -342,10 +342,10 @@ def _ato_rmsd(
             <const int    *>atom_data2.data,
             <const double *>coords2.data,
             align_flag, remap_flag, heavy_flag, massweight_flag,
-            mirror_flag, useatomtype_flag,
+            mirror_flag, useatomlabel_flag,
             printstats_flag, random_flag,
             prune_flag, c_prune_tol, min_freq, max_trials,
-            max_recs,
+            max_records,
             rmsd_list, mapping_list,
             transform_list, &n_records, &err,
         )
@@ -379,7 +379,7 @@ def _confo_rmsd(
     bint heavy_flag    = False,
     bint massweight_flag     = False,
     bint mirror_flag   = False,
-    bint useatomtype_flag = False,
+    bint useatomlabel_flag = False,
     bint rebond_flag   = False,
     bond_tol                          = None,
     bint usebondtype_flag = False,
@@ -389,7 +389,7 @@ def _confo_rmsd(
     int  min_freq      = 100,
     int  max_trials    = 10000,
     int  max_frags     = 1,
-    int  max_recs     = 1,
+    int  max_records     = 1,
 ):
     """
     Thin wrapper around the C ``confo_rmsd`` function (see
@@ -435,7 +435,7 @@ def _confo_rmsd(
         exclusions) allowed in each molecule (>= 1). An atom without bonds
         is a fragment of its own, so a molecule without bonds has as many
         fragments as atoms. Exceeding it raises ValueError.
-    max_recs : int, default 1
+    max_records : int, default 1
         Maximum number of ranked candidate solutions to return (>= 1).
         Records beyond the first are only ever produced when both
         ``align_flag`` and ``remap_flag`` are true; otherwise exactly one
@@ -459,12 +459,12 @@ def _confo_rmsd(
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_records`` (<= max_recs) is however many distinct solutions the
+    ``n_records`` (<= max_records) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
     _validate_counts(min_freq=min_freq, max_trials=max_trials,
-                     max_frags=max_frags, max_recs=max_recs)
+                     max_frags=max_frags, max_records=max_records)
 
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
@@ -495,7 +495,7 @@ def _confo_rmsd(
     cdef double *rmsd_list
     cdef int    *mapping_list
     cdef double *transform_list
-    _alloc_buffers(max_recs, n_padding, &rmsd_list, &mapping_list, &transform_list)
+    _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
         confo_rmsd(
@@ -510,11 +510,11 @@ def _confo_rmsd(
             nb2,
             <const int    *>bd2.data,
             align_flag, remap_flag, heavy_flag, massweight_flag,
-            mirror_flag, useatomtype_flag, rebond_flag, c_bond_tol,
+            mirror_flag, useatomlabel_flag, rebond_flag, c_bond_tol,
             usebondtype_flag,
             printstats_flag, printassigntree_flag, random_flag,
             min_freq, max_trials, max_frags,
-            max_recs,
+            max_records,
             rmsd_list, mapping_list,
             transform_list, &n_records, &err,
         )
@@ -787,17 +787,17 @@ class RMSDResult(object):
         return "RMSDResult(rmsd={:.6f})".format(self.rmsd)
 
 
-def _make_results(rmsd_vals, maps, tfs, max_recs):
+def _make_results(rmsd_vals, maps, tfs, max_records):
     """
     Pack the arrays returned by the low-level wrappers into RMSDResult
-    objects: a single RMSDResult (the best) when max_recs is None, i.e.
+    objects: a single RMSDResult (the best) when max_records is None, i.e.
     not given by the caller, or a list of them, best first, otherwise.
     """
     results = [
         RMSDResult(rmsd=rmsd_vals[i], mapping=maps[i], transform=tfs[i])
         for i in range(len(rmsd_vals))
     ]
-    if max_recs is None:
+    if max_records is None:
         return results[0]
     return results
 
@@ -972,7 +972,7 @@ class Molecule(object):
 
         labels : sequence of int, optional
             Per-atom labels, which restrict matching to atoms with the same
-            label when ``use_atom_type=True``. Only used when building
+            label when ``use_atom_label=True``. Only used when building
             ``atom_data`` from ``symbols``; defaults to all zero
             (unlabelled).
 
@@ -1116,27 +1116,27 @@ class Molecule(object):
         heavy_only=False,
         mass_weight=False,
         mirror=False,
-        use_atom_type=False,
+        use_atom_label=False,
         print_stats=False,
         random=False,
         prune=False,
         prune_tol=None,
         min_freq=10,
         max_trials=10000,
-        max_recs=None,
+        max_records=None,
     ):
         """
         Compare as unstructured atom clusters (ato_rmsd); bonds are
         ignored. This molecule (self) is the reference: other is aligned
         and reordered onto it (see RMSDResult.apply_to).
 
-        By default (max_recs not given) returns the best solution as a
-        single RMSDResult. When max_recs is given, returns a list of up to
-        max_recs RMSDResult, best (lowest RMSD) first, even for
-        max_recs=1. Records beyond the first are only ever produced when
+        By default (max_records not given) returns the best solution as a
+        single RMSDResult. When max_records is given, returns a list of up to
+        max_records RMSDResult, best (lowest RMSD) first, even for
+        max_records=1. Records beyond the first are only ever produced when
         both align=True and remap=True; otherwise the list always has
-        length 1 regardless of max_recs. The list may be shorter than
-        max_recs if the library did not find that many distinct solutions.
+        length 1 regardless of max_records. The list may be shorter than
+        max_records if the library did not find that many distinct solutions.
 
         With heavy_only=True the two molecules may differ in their number of
         hydrogens. The smaller one is then padded with padding atoms, and
@@ -1151,7 +1151,7 @@ class Molecule(object):
 
         The search over random orientations stops once the best solution
         has been found min_freq times, or after max_trials orientations
-        (min_freq, max_trials and max_recs must be >= 1).
+        (min_freq, max_trials and max_records must be >= 1).
         random=True seeds it from the clock (otherwise results are
         reproducible), and print_stats=True prints its statistics.
         """
@@ -1168,16 +1168,16 @@ class Molecule(object):
             heavy_flag=heavy_only,
             massweight_flag=mass_weight,
             mirror_flag=mirror,
-            useatomtype_flag=use_atom_type,
+            useatomlabel_flag=use_atom_label,
             printstats_flag=print_stats,
             random_flag=random,
             prune_flag=prune,
             prune_tol=prune_tol,
             min_freq=min_freq,
             max_trials=max_trials,
-            max_recs=1 if max_recs is None else max_recs,
+            max_records=1 if max_records is None else max_records,
         )
-        return _make_results(rmsd_vals, maps, tfs, max_recs)
+        return _make_results(rmsd_vals, maps, tfs, max_records)
 
     # -- confo_rmsd ----------------------------------------------------------
 
@@ -1189,7 +1189,7 @@ class Molecule(object):
         heavy_only=False,
         mass_weight=False,
         mirror=False,
-        use_atom_type=False,
+        use_atom_label=False,
         rebond=False,
         bond_tol=None,
         use_bond_type=False,
@@ -1199,7 +1199,7 @@ class Molecule(object):
         min_freq=100,
         max_trials=10000,
         max_frags=1,
-        max_recs=None,
+        max_records=None,
     ):
         """
         Compare as conformers (confo_rmsd): atom assignments always
@@ -1207,13 +1207,13 @@ class Molecule(object):
         graph. This molecule (self) is the reference: other is aligned and
         reordered onto it (see RMSDResult.apply_to).
 
-        By default (max_recs not given) returns the best solution as a
-        single RMSDResult. When max_recs is given, returns a list of up to
-        max_recs RMSDResult, best (lowest RMSD) first, even for
-        max_recs=1. Records beyond the first are only ever produced when
+        By default (max_records not given) returns the best solution as a
+        single RMSDResult. When max_records is given, returns a list of up to
+        max_records RMSDResult, best (lowest RMSD) first, even for
+        max_records=1. Records beyond the first are only ever produced when
         both align=True and remap=True; otherwise the list always has
-        length 1 regardless of max_recs. The list may be shorter than
-        max_recs if the library did not find that many distinct solutions.
+        length 1 regardless of max_records. The list may be shorter than
+        max_records if the library did not find that many distinct solutions.
 
         With heavy_only=True the two molecules may differ in their number of
         hydrogens. The smaller one is then padded with padding atoms, and
@@ -1246,7 +1246,7 @@ class Molecule(object):
         exceeds min_freq times the sum of partial combinations, exhaustive
         enumeration otherwise. The random search stops once the best
         solution has been found min_freq times, or after
-        max_trials orientations. min_freq, max_trials and max_recs must
+        max_trials orientations. min_freq, max_trials and max_records must
         be >= 1. The default min_freq=100 is the value
         validated on the CCD and BIRD benchmarks. random=True seeds the
         search from the clock (otherwise results are reproducible),
@@ -1268,7 +1268,7 @@ class Molecule(object):
             heavy_flag=heavy_only,
             massweight_flag=mass_weight,
             mirror_flag=mirror,
-            useatomtype_flag=use_atom_type,
+            useatomlabel_flag=use_atom_label,
             usebondtype_flag=use_bond_type,
             rebond_flag=rebond,
             bond_tol=bond_tol,
@@ -1278,9 +1278,9 @@ class Molecule(object):
             min_freq=min_freq,
             max_trials=max_trials,
             max_frags=max_frags,
-            max_recs=1 if max_recs is None else max_recs,
+            max_records=1 if max_records is None else max_records,
         )
-        return _make_results(rmsd_vals, maps, tfs, max_recs)
+        return _make_results(rmsd_vals, maps, tfs, max_records)
 
     def __repr__(self):
         return "Molecule(name={!r}, n_atoms={}, n_bonds={})".format(

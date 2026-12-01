@@ -67,7 +67,7 @@ static int atomic_number(const char *symbol)
  *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atoms*2)
  *   coords:    [x0, y0, z0, x1, ...]                  (n_atoms*3)
  * An atom name is an element symbol optionally followed by digits, the
- * label (e.g. "C2"; 0 without digits), used with -useatomtype.
+ * label (e.g. "C2"; 0 without digits), used with -useatomlabel.
  * Returns 0 on success; the caller frees both arrays. */
 static int read_xyz(const char *path, int *n_atoms, int **atom_data, double **coords)
 {
@@ -151,11 +151,11 @@ static void print_usage(const char *prog)
         "  -heavy         Ignore hydrogen atoms\n"
         "  -massweight    Use mass-weighted coordinates\n"
         "  -mirror        Reflect cluster 2 (x -> -x) before comparison\n"
-        "  -useatomtype   Only match atoms with the same label (e.g. C1, C2)\n"
+        "  -useatomlabel  Only match atoms with the same label (e.g. C1, C2)\n"
         "  -prune TOL     Prune atom pairings with tolerance TOL (Angstrom)\n"
         "  -minfreq N     Stop once the best solution is found N times (default: 10)\n"
         "  -maxtrials N   Stop after at most N random orientations (default: 10000)\n"
-        "  -maxrecs N     Return up to N ranked solutions (default: 1)\n"
+        "  -maxrecords N  Return up to N ranked solutions (default: 1)\n"
         "  -printstats    Print search statistics (with -align -remap)\n"
         "  -random        Seed the random-number generator from the clock\n"
         "  -coords        Write cluster 2, reordered and transformed, as XYZ\n",
@@ -165,7 +165,7 @@ static void print_usage(const char *prog)
 static const char *error_message(int error_code)
 {
     switch (error_code) {
-    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials and -maxrecs must be at least 1";
+    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials and -maxrecords must be at least 1";
     case MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
     case MOLALIGN_ERROR_NOT_ISOMERS:            return "The clusters have different atoms";
     case MOLALIGN_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
@@ -178,10 +178,10 @@ int main(int argc, char **argv)
 {
     /* ato_rmsd arguments, with the defaults of the atormsd program */
     bool align = false, remap = false, heavy = false, massweight = false;
-    bool mirror = false, useatomtype = false, printstats = false, random = false;
+    bool mirror = false, useatomlabel = false, printstats = false, random = false;
     bool prune = false;
     double prune_tol = 0.0;
-    int min_freq = 10, max_trials = 10000, max_recs = 1;
+    int min_freq = 10, max_trials = 10000, max_records = 1;
     bool coords_out = false;
     const char *paths[2];
     int n_paths = 0;
@@ -197,33 +197,33 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-heavy"))       heavy = true;
         else if (!strcmp(a, "-massweight"))  massweight = true;
         else if (!strcmp(a, "-mirror"))      mirror = true;
-        else if (!strcmp(a, "-useatomtype")) useatomtype = true;
+        else if (!strcmp(a, "-useatomlabel")) useatomlabel = true;
         else if (!strcmp(a, "-printstats"))  printstats = true;
         else if (!strcmp(a, "-random"))      random = true;
         else if (!strcmp(a, "-coords"))      coords_out = true;
         else if (!strcmp(a, "-prune") && has_value)     { prune = true; prune_tol = atof(argv[++i]); }
         else if (!strcmp(a, "-minfreq") && has_value)   min_freq = atoi(argv[++i]);
         else if (!strcmp(a, "-maxtrials") && has_value) max_trials = atoi(argv[++i]);
-        else if (!strcmp(a, "-maxrecs") && has_value)   max_recs = atoi(argv[++i]);
+        else if (!strcmp(a, "-maxrecords") && has_value)   max_records = atoi(argv[++i]);
         else if (a[0] != '-' && n_paths < 2)            paths[n_paths++] = a;
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
     if (n_paths != 2) { fprintf(stderr, "Two XYZ files are required\n"); return 1; }
-    if (max_recs < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
+    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
 
     int n_atoms1, n_atoms2, *atom_data1, *atom_data2;
     double *coords1, *coords2;
     if (read_xyz(paths[0], &n_atoms1, &atom_data1, &coords1)) return 1;
     if (read_xyz(paths[1], &n_atoms2, &atom_data2, &coords2)) return 1;
 
-    /* Output buffers for up to max_recs records. Each permutation has
+    /* Output buffers for up to max_records records. Each permutation has
      * n_padding = max(n_atoms1, n_atoms2) entries: with -heavy the clusters
      * may have different numbers of hydrogens, and the smaller one is then
      * padded with padding atoms. */
     int n_padding = n_atoms1 > n_atoms2 ? n_atoms1 : n_atoms2;
-    double *rmsd_list      = malloc((size_t)max_recs * sizeof(double));
-    int    *mapping_list   = malloc((size_t)max_recs * n_padding * sizeof(int));
-    double *transform_list = malloc((size_t)max_recs * 16 * sizeof(double));
+    double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
+    int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));
+    double *transform_list = malloc((size_t)max_records * 16 * sizeof(double));
     int n_records, error_code;
     if (!rmsd_list || !mapping_list || !transform_list) { fprintf(stderr, "Out of memory\n"); return 1; }
 
@@ -233,10 +233,10 @@ int main(int argc, char **argv)
         n_atoms1, atom_data1, coords1,
         n_atoms2, atom_data2, coords2,
         align, remap, heavy, massweight,
-        mirror, useatomtype,
+        mirror, useatomlabel,
         printstats, random,
         prune, prune_tol, min_freq, max_trials,
-        max_recs,
+        max_records,
         rmsd_list, mapping_list,
         transform_list, &n_records, &error_code);
 

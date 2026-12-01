@@ -56,7 +56,7 @@ real(RK), dimension(:,:), allocatable :: coords1, coords2, coords1w, coords2w, c
 real(RK), dimension(:,:), allocatable :: full_coords1, full_coords2, full_coords2r
 integer(IK), dimension(:), allocatable :: atomset1, atomset2
 integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-integer(IK) :: max_recs, max_trials, min_freq, max_frags
+integer(IK) :: max_records, max_trials, min_freq, max_frags
 integer(IK) :: n_frags1, n_frags2
 integer(IK) :: in_unit
 integer(IK) :: error_code
@@ -72,14 +72,14 @@ remap_flag = .FALSE.
 massweight_flag = .FALSE.
 rebond_flag = .FALSE.
 usebondtype_flag = .FALSE.
-useatomtype_flag = .FALSE.
+useatomlabel_flag = .FALSE.
 random_flag = .FALSE.
 printstats_flag = .FALSE.
 printassigntree_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
-max_recs = 1
+max_records = 1
 min_freq = CONFO_FREQ_DEFAULT
 max_trials = MAX_TRIALS_DEFAULT
 max_frags = MAX_FRAGS_DEFAULT
@@ -108,8 +108,8 @@ do while (get_arg(arg))
       call read_optarg( arg, bond_tol)
    case ('-usebondtype')
       usebondtype_flag = .TRUE.
-   case ('-useatomtype')
-      useatomtype_flag = .TRUE.
+   case ('-useatomlabel')
+      useatomlabel_flag = .TRUE.
    case ('-heavy')
       heavy_flag = .TRUE.
    case ('-massweight')
@@ -122,8 +122,8 @@ do while (get_arg(arg))
       call read_optarg( arg, max_trials, 1)
    case ('-maxfrags')
       call read_optarg( arg, max_frags, 1)
-   case ('-maxrecs')
-      call read_optarg( arg, max_recs, 1)
+   case ('-maxrecords')
+      call read_optarg( arg, max_records, 1)
    case ('-coords')
       coords_flag = .TRUE.
       call read_optarg( arg, out_format)
@@ -300,7 +300,7 @@ if (remap_flag) then
 
    if (align_flag) then
 
-      call allocate_register( register, max_recs)
+      call allocate_register( register, max_records)
       call optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
             coords1w, coords2w, min_freq, max_trials, register, error_code)
       if (error_code /= 0) then
@@ -404,7 +404,7 @@ subroutine print_usage()
    call print_option('-bondtol TOL', 'Bond-detection tolerance of -rebond in Angstrom (default: ' &
          // bond_tol_str // ')')
    call print_option('-usebondtype', 'Also match bond types (no effect with -rebond)')
-   call print_option('-useatomtype', 'Only match atoms with the same label (e.g. C1, C2)')
+   call print_option('-useatomlabel', 'Only match atoms with the same label (e.g. C1, C2)')
    call print_option('-heavy', 'Ignore hydrogen atoms')
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect molecule 2 (x -> -x) before comparison')
@@ -414,7 +414,7 @@ subroutine print_usage()
          // str(MAX_TRIALS_DEFAULT) // ')')
    call print_option('-maxfrags N', 'Maximum number of molecular fragments per molecule (default: ' &
          // str(MAX_FRAGS_DEFAULT) // ')')
-   call print_option('-maxrecs N', 'Record the N lowest RMSDs found (default: 1)')
+   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: 1)')
    call print_option('-coords FORMAT', 'Write the coordinates of molecule 2 to stdout in FORMAT (xyz, sdf or mol2)')
    call print_option('-printmapping', 'Print the 1-based atom permutation after each RMSD')
    call print_option('-printassigntree', 'Print the assignment tree and its combination counts (needs -remap)')

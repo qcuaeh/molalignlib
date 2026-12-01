@@ -329,7 +329,7 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
       atoms(i)%elnum = elnum
       atoms(i)%group = 0
       atoms(i)%coords = coords
-      if (useatomtype_flag) then
+      if (useatomlabel_flag) then
          atoms(i)%group = group
       end if
    end do
@@ -475,7 +475,7 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
       atoms(i)%elnum = elnum
       atoms(i)%group = 0
       atoms(i)%coords = coords
-      if (useatomtype_flag) then
+      if (useatomlabel_flag) then
          atoms(i)%group = group
       end if
    end do
@@ -602,7 +602,7 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
       atoms(i)%elnum = elnum
       atoms(i)%group = 0
       atoms(i)%coords = coords
-      if (useatomtype_flag) then
+      if (useatomlabel_flag) then
          atoms(i)%group = group
       end if
    end do
@@ -761,7 +761,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
 
       call parse_label(label, elnum, group, is_dummy(i))
       atoms(i)%elnum = elnum
-      if (useatomtype_flag) then
+      if (useatomlabel_flag) then
          atoms(i)%group = group
       end if
    end do

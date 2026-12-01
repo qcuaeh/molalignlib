@@ -20,10 +20,10 @@ subroutine ato_rmsd(                                        &
       c_n_atoms1,  c_atom_data1,  c_coords1,                            &
       c_n_atoms2,  c_atom_data2,  c_coords2,                            &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,         &
-      c_mirror_flag, c_useatomtype_flag,                               &
+      c_mirror_flag, c_useatomlabel_flag,                               &
       c_printstats_flag, c_random_flag,                                   &
       c_prune_flag, c_prune_tol, c_min_freq, c_max_trials,         &
-      c_max_recs,                                                   &
+      c_max_records,                                                   &
       c_rmsd_list, c_mapping_list,                                       &
       c_transform_list, c_n_records, c_error_code)                  &
       bind(C, name="ato_rmsd")
@@ -42,14 +42,14 @@ subroutine ato_rmsd(                                        &
 !                    random orientations of the search (>= 1).
 !
 ! Multiple ranked candidate solutions:
-!   c_max_recs (>= 1) requests up to that many ranked candidate solutions.
+!   c_max_records (>= 1) requests up to that many ranked candidate solutions.
 !   Records beyond the first are only ever produced when both c_align_flag and
 !   c_remap_flag are true (the optimize_mapping_atoms search); in every
-!   other case exactly one record is written regardless of c_max_recs.
+!   other case exactly one record is written regardless of c_max_records.
 !   c_n_records reports how many were actually written; only the first
 !   c_n_records entries of c_rmsd_list, c_mapping_list, and
 !   c_transform_list are meaningful. All output arrays are flattened and
-!   must be allocated by the caller with at least c_max_recs elements per
+!   must be allocated by the caller with at least c_max_records elements per
 !   record (n_padding for c_mapping_list, 16 for c_transform_list).
 !
 ! Transforms:
@@ -70,7 +70,7 @@ subroutine ato_rmsd(                                        &
 !
 ! c_error_code values:
 ! See error_codes.f90 and molalign.h. This function can return MOLALIGN_SUCCESS,
-! MOLALIGN_ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_recs
+! MOLALIGN_ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_records
 ! less than 1), MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER, MOLALIGN_ERROR_NOT_ISOMERS,
 ! MOLALIGN_ERROR_ATOM_TYPE_MISMATCH (only when c_remap_flag is false) and
 ! MOLALIGN_ERROR_ASSIGNMENT_FAILED (only when c_remap_flag is true;
@@ -88,14 +88,14 @@ subroutine ato_rmsd(                                        &
 
    ! Flags
    logical(LK), intent(in), value :: c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag
-   logical(LK), intent(in), value :: c_mirror_flag, c_useatomtype_flag
+   logical(LK), intent(in), value :: c_mirror_flag, c_useatomlabel_flag
    logical(LK), intent(in), value :: c_printstats_flag, c_random_flag
    logical(LK), intent(in), value :: c_prune_flag
    real(RK),    intent(in), value :: c_prune_tol
    integer(IK), intent(in), value :: c_min_freq, c_max_trials
 
    ! Requested number of ranked records
-   integer(IK), intent(in), value :: c_max_recs
+   integer(IK), intent(in), value :: c_max_records
 
    ! Outputs
    real(RK),    dimension(*), intent(out) :: c_rmsd_list
@@ -117,24 +117,24 @@ subroutine ato_rmsd(                                        &
    real(RK), dimension(:,:), allocatable :: full_coords1, full_coords2, full_coords2r
    integer(IK), dimension(:), allocatable :: atomset1, atomset2
    integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-   integer(IK) :: max_recs, n_padding
+   integer(IK) :: max_records, n_padding
    integer(IK) :: i, j, base
 
    c_error_code = MOLALIGN_SUCCESS
    c_n_records = 0
 
    ! Validate the count parameters before touching any output array
-   if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_recs < 1) then
+   if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_records < 1) then
       c_error_code = MOLALIGN_ERROR_INVALID_BOUND
       return
    end if
 
    ! Requested record count
-   max_recs = c_max_recs
+   max_records = c_max_records
 
    ! Initialise all requested transform slots to identity so that, even on
    ! an early error return, every slot the caller allocated is well-defined.
-   do i = 1, max_recs
+   do i = 1, max_records
       call set_identity_transform(c_transform_list((i-1)*16+1:i*16))
    end do
 
@@ -144,7 +144,7 @@ subroutine ato_rmsd(                                        &
    heavy_flag     = c_heavy_flag
    massweight_flag      = c_massweight_flag
    mirror_flag    = c_mirror_flag
-   useatomtype_flag = c_useatomtype_flag
+   useatomlabel_flag = c_useatomlabel_flag
    random_flag    = c_random_flag
    printstats_flag    = c_printstats_flag
 
@@ -252,7 +252,7 @@ subroutine ato_rmsd(                                        &
 
       if (align_flag) then
 
-         call allocate_register(register, max_recs)
+         call allocate_register(register, max_records)
          call optimize_mapping_atoms(atomtypes, prunes, &
                coords1w, coords2w, c_min_freq, c_max_trials, register, c_error_code)
          if (c_error_code /= MOLALIGN_SUCCESS) return

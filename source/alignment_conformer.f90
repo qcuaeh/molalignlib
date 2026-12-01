@@ -52,7 +52,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 ! stopping rules as alignment_atoms::optimize_mapping_atoms).
 !
 ! In both strategies register holds up to size(register%records) distinct
-! ranked assignments (the -maxrecs option): the distinct local minima of the
+! ranked assignments (the -maxrecords option): the distinct local minima of the
 ! stochastic search, or the best complete assignments of the exhaustive one.
 !
 ! adjcs, atomtypes and coords hold the included atoms only, in a common

@@ -91,7 +91,7 @@ enum molalign_error_code {
  *                       Lennard-Jones "LJ"). There is no dummy element:
  *                       leave dummy atoms out of the arrays.
  *                       label = 0 means unlabelled; labels only matter
- *                       with useatomtype_flag=true.
+ *                       with useatomlabel_flag=true.
  * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atoms1*3
  * @param n_atoms2      Number of atoms in molecule 2
  * @param atom_data2    Packed atom data, length n_atoms2*2 (same layout)
@@ -105,7 +105,7 @@ enum molalign_error_code {
  * @param mirror_flag   Mirror second molecule (reflect it on the yz plane,
  *                      x -> -x) before comparing; transform_list includes
  *                      the reflection
- * @param useatomtype_flag Only match atoms with the same label
+ * @param useatomlabel_flag Only match atoms with the same label
  * @param printstats_flag   Print optimisation statistics to stdout
  * @param random_flag   Seed the random number generator from the clock
  *                      (otherwise results are reproducible)
@@ -119,36 +119,36 @@ enum molalign_error_code {
  *                      been found this many times (>=1)
  * @param max_trials    Maximum number of random orientations (>=1)
  *
- * @param max_recs     Maximum number of ranked candidate solutions to
+ * @param max_records     Maximum number of ranked candidate solutions to
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
  *                       regardless of this value (see n_records).
  *
- * @param rmsd_list     [out] RMSD of each returned record, length max_recs.
+ * @param rmsd_list     [out] RMSD of each returned record, length max_records.
  *                            Only the first *n_records entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_recs*n_padding, n_padding = max(n_atoms1, n_atoms2).
+ *                            max_records*n_padding, n_padding = max(n_atoms1, n_atoms2).
  *                            Record i (0-based) occupies
  *                            mapping_list[i*n_padding .. i*n_padding + n_padding - 1].
  *                            Same padding convention as confo_rmsd:
  *                            values >= n_atoms2 are padding atoms of cluster 2.
  *                            Sizes can only differ when heavy_flag=true.
- *                            Caller allocates >= max_recs*n_padding.
+ *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
- *                            length max_recs*16. Record i occupies
+ *                            length max_records*16. Record i occupies
  *                            transform_list[i*16 .. i*16 + 15]. Maps
  *                            the input molecule-2 coords to the molecule-1
  *                            frame: p_out = R*p_in + t. With mirror_flag=true,
  *                            R includes the reflection (det R = -1). With
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
- *                            Caller allocates >= max_recs*16.
- * @param n_records   [out] Actual number of records written (<= max_recs)
+ *                            Caller allocates >= max_records*16.
+ * @param n_records   [out] Actual number of records written (<= max_records)
  * @param error_code    [out] A value from enum molalign_error_code
  *                            (above): MOLALIGN_SUCCESS,
  *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
- *                            max_trials or max_recs less than 1),
+ *                            max_trials or max_records less than 1),
  *                            MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGN_ERROR_NOT_ISOMERS,
  *                            MOLALIGN_ERROR_ATOM_TYPE_MISMATCH (only when
@@ -160,10 +160,10 @@ void ato_rmsd(
     int n_atoms1, const int *atom_data1, const double *coords1,
     int n_atoms2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
-    bool mirror_flag, bool useatomtype_flag,
+    bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
     bool prune_flag, double prune_tol, int min_freq, int max_trials,
-    int max_recs,
+    int max_records,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_records, int *error_code);
 
@@ -186,7 +186,7 @@ void ato_rmsd(
  *                       Lennard-Jones "LJ"). There is no dummy element:
  *                       leave dummy atoms out of the arrays.
  *                       label = 0 means unlabelled; labels only matter
- *                       with useatomtype_flag=true.
+ *                       with useatomlabel_flag=true.
  * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atoms1*3
  * @param n_bonds1      Number of bonds in molecule 1 (may be 0 when rebond_flag=true)
  * @param bond_data1    Flat bond array [a1,a2,type,...], 1-based, length n_bonds1*3.
@@ -209,7 +209,7 @@ void ato_rmsd(
  * @param mirror_flag   Mirror second molecule (reflect it on the yz plane,
  *                      x -> -x) before comparing; transform_list includes
  *                      the reflection
- * @param useatomtype_flag Only match atoms with the same label
+ * @param useatomlabel_flag Only match atoms with the same label
  * @param rebond_flag   Derive connectivity from geometry, not bond table
  * @param bond_tol      Bond detection tolerance (Angstrom): atoms are bonded
  *                      when closer than the sum of their covalent radii plus
@@ -249,16 +249,16 @@ void ato_rmsd(
  *                      without bonds is a fragment of its own. Exceeding it
  *                      yields MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
  *
- * @param max_recs     Maximum number of ranked candidate solutions to
+ * @param max_records     Maximum number of ranked candidate solutions to
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
  *                       regardless of this value (see n_records).
  *
- * @param rmsd_list     [out] RMSD of each returned record, length max_recs.
+ * @param rmsd_list     [out] RMSD of each returned record, length max_records.
  *                            Only the first *n_records entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_recs*n_padding, where
+ *                            max_records*n_padding, where
  *                            n_padding = max(n_atoms1, n_atoms2). Record i (0-based)
  *                            occupies mapping_list[i*n_padding .. i*n_padding + n_padding - 1]
  *                            and is a permutation of 0..n_padding-1: entry j is
@@ -270,21 +270,21 @@ void ato_rmsd(
  *                            extra atoms of molecule 2. The sizes can only
  *                            differ when heavy_flag=true; otherwise
  *                            n_padding == n_atoms1.
- *                            Caller allocates >= max_recs*n_padding.
+ *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
- *                            length max_recs*16. Record i occupies
+ *                            length max_records*16. Record i occupies
  *                            transform_list[i*16 .. i*16 + 15]. Maps
  *                            the input molecule-2 coords to the molecule-1
  *                            frame: p_out = R*p_in + t. With mirror_flag=true,
  *                            R includes the reflection (det R = -1). With
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
- *                            Caller allocates >= max_recs*16.
- * @param n_records   [out] Actual number of records written (<= max_recs)
+ *                            Caller allocates >= max_records*16.
+ * @param n_records   [out] Actual number of records written (<= max_records)
  * @param error_code    [out] A value from enum molalign_error_code
  *                            (above): MOLALIGN_SUCCESS,
  *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
- *                            max_trials, max_frags or max_recs less
+ *                            max_trials, max_frags or max_records less
  *                            than 1),
  *                            MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGN_ERROR_NOT_ISOMERS,
@@ -304,11 +304,11 @@ void confo_rmsd(
     int n_atoms2, const int *atom_data2, const double *coords2,
     int n_bonds2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
-    bool mirror_flag, bool useatomtype_flag, bool rebond_flag, double bond_tol,
+    bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
     bool usebondtype_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
     int min_freq, int max_trials, int max_frags,
-    int max_recs,
+    int max_records,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_records, int *error_code);
 
