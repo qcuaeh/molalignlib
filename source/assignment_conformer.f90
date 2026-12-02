@@ -107,7 +107,7 @@ function find_child_part_array(cache_arrays, parent_idx, signature_size, signatu
    n_children = cache_arrays%parts(parent_idx)%n_children
 
    do i = 1, n_children
-      child_idx = cache_arrays%parts(parent_idx)%child_indices(i)
+      child_idx = cache_arrays%parts(parent_idx)%first_child_idx + i - 1
       if (signature_equivalence_array(cache_arrays, child_idx, signature_size, signature)) then
          child_relative_idx = i
          return
@@ -144,18 +144,18 @@ end subroutine
 subroutine collect_leaf_assignments(cache_arrays, part_idx, atom_map)
 ! Add to atom_map the pair of every child of part part_idx that is a
 ! singleton (one atom of each molecule), i.e. the pairs fixed by the last
-! subdivision of that part. Parts are even and singletons are leaves (see
-! indexed_list_types), so one atom of molecule 1 is enough to tell them.
+! subdivision of that part. Singletons are leaves (see indexed_list_types),
+! so n_items == 1 is enough to tell them.
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), intent(in) :: part_idx
    type(partmap_t), intent(inout) :: atom_map
    integer(IK) :: i, child_idx, item1_idx, item2_idx
 
    do i = 1, cache_arrays%parts(part_idx)%n_children
-      child_idx = cache_arrays%parts(part_idx)%child_indices(i)
-      if (cache_arrays%parts(child_idx)%n_items1 == 1) then
-         item1_idx = cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items1_offset + 1)
-         item2_idx = cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items2_offset + 1)
+      child_idx = cache_arrays%parts(part_idx)%first_child_idx + i - 1
+      if (cache_arrays%parts(child_idx)%n_items == 1) then
+         item1_idx = cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items_offset + 1)
+         item2_idx = cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items_offset + 1)
          call submap_add(atom_map, item1_idx, item2_idx)
       end if
    end do
@@ -189,8 +189,8 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
    ! Atoms of molecule 1
    n_filled = 0
-   do i = 1, cache_arrays%parts(part_idx)%n_items1
-      item_idx = cache_arrays%atomidcs1(cache_arrays%parts(part_idx)%items1_offset + i)
+   do i = 1, cache_arrays%parts(part_idx)%n_items
+      item_idx = cache_arrays%atomidcs1(cache_arrays%parts(part_idx)%items_offset + i)
 
       ! Signature of the atom
       signature_size = 0
@@ -207,14 +207,14 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
-      child_idx = cache_arrays%parts(part_idx)%child_indices(child_pos)
+      child_idx = cache_arrays%parts(part_idx)%first_child_idx + child_pos - 1
       n_filled(child_pos) = n_filled(child_pos) + 1
       ! A replay whose signatures match but whose counts do not would
       ! overwrite the segment of the next part (checked in release builds)
-      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_items1) then
+      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_items) then
          error stop 'update_hna_part: child part overflow'
       end if
-      cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items1_offset + n_filled(child_pos)) = item_idx
+      cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
       if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, write_link_idx))
       cache_arrays%itemdir1_entries(item_idx, write_link_idx) = child_idx
@@ -222,8 +222,8 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
    ! Atoms of molecule 2
    n_filled = 0
-   do i = 1, cache_arrays%parts(part_idx)%n_items2
-      item_idx = cache_arrays%atomidcs2(cache_arrays%parts(part_idx)%items2_offset + i)
+   do i = 1, cache_arrays%parts(part_idx)%n_items
+      item_idx = cache_arrays%atomidcs2(cache_arrays%parts(part_idx)%items_offset + i)
 
       ! Signature of the atom
       signature_size = 0
@@ -240,12 +240,12 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
-      child_idx = cache_arrays%parts(part_idx)%child_indices(child_pos)
+      child_idx = cache_arrays%parts(part_idx)%first_child_idx + child_pos - 1
       n_filled(child_pos) = n_filled(child_pos) + 1
-      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_items2) then
+      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_items) then
          error stop 'update_hna_part: child part overflow'
       end if
-      cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items2_offset + n_filled(child_pos)) = item_idx
+      cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
       if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, write_link_idx))
       cache_arrays%itemdir2_entries(item_idx, write_link_idx) = child_idx
@@ -264,32 +264,31 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
    integer(IK), intent(in) :: split_part_idx, first_link_idx, chosen_item1_idx, chosen_item2_idx
    type(partmap_t), intent(inout) :: atom_map
    integer(IK) :: child_part1, child_part2, chosen_item1, chosen_item2, i, item_idx, target_idx
-   integer(IK) :: items1_offset, n_items1, items2_offset, n_items2
+   integer(IK) :: items_offset, n_items
 
-   items1_offset = cache_arrays%parts(split_part_idx)%items1_offset
-   n_items1 = cache_arrays%parts(split_part_idx)%n_items1
-   items2_offset = cache_arrays%parts(split_part_idx)%items2_offset
-   n_items2 = cache_arrays%parts(split_part_idx)%n_items2
+   items_offset = cache_arrays%parts(split_part_idx)%items_offset
+   n_items = cache_arrays%parts(split_part_idx)%n_items
 
-   child_part1 = cache_arrays%parts(split_part_idx)%child_indices(1)
-   child_part2 = cache_arrays%parts(split_part_idx)%child_indices(2)
+   ! The pair and the rest (see indexed_list_types)
+   child_part1 = cache_arrays%parts(split_part_idx)%first_child_idx
+   child_part2 = child_part1 + 1
 
-   chosen_item1 = cache_arrays%atomidcs1(items1_offset + chosen_item1_idx)
-   chosen_item2 = cache_arrays%atomidcs2(items2_offset + chosen_item2_idx)
+   chosen_item1 = cache_arrays%atomidcs1(items_offset + chosen_item1_idx)
+   chosen_item2 = cache_arrays%atomidcs2(items_offset + chosen_item2_idx)
 
    ! Chosen pair to the first child
-   cache_arrays%atomidcs1(cache_arrays%parts(child_part1)%items1_offset + 1) = chosen_item1
-   cache_arrays%atomidcs2(cache_arrays%parts(child_part1)%items2_offset + 1) = chosen_item2
+   cache_arrays%atomidcs1(cache_arrays%parts(child_part1)%items_offset + 1) = chosen_item1
+   cache_arrays%atomidcs2(cache_arrays%parts(child_part1)%items_offset + 1) = chosen_item2
    if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(chosen_item1, first_link_idx))
    if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(chosen_item2, first_link_idx))
    cache_arrays%itemdir1_entries(chosen_item1, first_link_idx) = child_part1
    cache_arrays%itemdir2_entries(chosen_item2, first_link_idx) = child_part1
 
    ! Remaining atoms to the second child
-   target_idx = cache_arrays%parts(child_part2)%items1_offset
-   do i = 1, n_items1
+   target_idx = cache_arrays%parts(child_part2)%items_offset
+   do i = 1, n_items
       if (i /= chosen_item1_idx) then
-         item_idx = cache_arrays%atomidcs1(items1_offset + i)
+         item_idx = cache_arrays%atomidcs1(items_offset + i)
          target_idx = target_idx + 1
          cache_arrays%atomidcs1(target_idx) = item_idx
          if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, first_link_idx))
@@ -297,10 +296,10 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
       end if
    end do
 
-   target_idx = cache_arrays%parts(child_part2)%items2_offset
-   do i = 1, n_items2
+   target_idx = cache_arrays%parts(child_part2)%items_offset
+   do i = 1, n_items
       if (i /= chosen_item2_idx) then
-         item_idx = cache_arrays%atomidcs2(items2_offset + i)
+         item_idx = cache_arrays%atomidcs2(items_offset + i)
          target_idx = target_idx + 1
          cache_arrays%atomidcs2(target_idx) = item_idx
          if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, first_link_idx))
@@ -335,9 +334,8 @@ subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_it
    integer(IK), intent(in) :: node_idx
    integer(IK), intent(in) :: chosen_item1_idx, chosen_item2_idx
    type(partmap_t), intent(inout) :: atom_map
-   integer(IK) :: link_idx, next_link_idx, part_idx
-   integer(IK) :: n_links, n_parts, link_offset, partref_offset
-   integer(IK) :: i, j
+   integer(IK) :: link_idx, part_idx, first_link, last_link
+   integer(IK) :: j
 
    if (DEBUG_TESTS) then
    block
@@ -346,39 +344,33 @@ subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_it
       if (split_part_idx == 0) then
          error stop 'assign_node_atoms: the root node has no split part'
       end if
-      if (chosen_item1_idx < 1 .or. chosen_item1_idx > cache_arrays%parts(split_part_idx)%n_items1 &
-          .or. chosen_item2_idx < 1 .or. chosen_item2_idx > cache_arrays%parts(split_part_idx)%n_items2) then
+      if (min(chosen_item1_idx, chosen_item2_idx) < 1 .or. &
+          max(chosen_item1_idx, chosen_item2_idx) > cache_arrays%parts(split_part_idx)%n_items) then
          error stop 'assign_node_atoms: chosen pair out of range'
       end if
    end block
    end if
 
-   n_links = cache_arrays%nodes(node_idx)%n_links
-   link_offset = cache_arrays%nodes(node_idx)%link_offset
+   ! Every node but the root has at least one link (see indexed_list_types)
+   first_link = cache_arrays%nodes(node_idx)%first_link
+   last_link = cache_arrays%nodes(node_idx)%last_link
 
    call assign_pair_to_children(cache_arrays, cache_arrays%nodes(node_idx)%split_part_idx, &
-         link_offset + 1, chosen_item1_idx, chosen_item2_idx, atom_map)
+         first_link, chosen_item1_idx, chosen_item2_idx, atom_map)
 
    if (DEBUG_TESTS) then
-      ! The searches only clear links link_offset+1..link_offset+n_links, so
-      ! the last link must have no parts, or its writes to the next link
-      ! would survive the reset
-      if (n_links > 0) then
-         if (cache_arrays%links(link_offset + n_links)%n_parts /= 0) then
-            error stop 'Last link of the branch has parts to update'
-         end if
+      ! The searches only clear links first_link..last_link, so the last link
+      ! must have no parts, or its writes to the next link would survive the
+      ! reset
+      if (cache_arrays%links(last_link)%last_partref >= cache_arrays%links(last_link)%first_partref) then
+         error stop 'Last link of the branch has parts to update'
       end if
    end if
 
-   do i = 1, n_links
-      link_idx = link_offset + i
-      next_link_idx = link_idx + 1
-      n_parts = cache_arrays%links(link_idx)%n_parts
-      partref_offset = cache_arrays%links(link_idx)%partref_offset
-
-      do j = 1, n_parts
-         part_idx = cache_arrays%partref_entries(partref_offset + j)
-         call update_hna_part(cache_arrays, part_idx, link_idx, next_link_idx, atom_map)
+   do link_idx = first_link, last_link
+      do j = cache_arrays%links(link_idx)%first_partref, cache_arrays%links(link_idx)%last_partref
+         part_idx = cache_arrays%partref_entries(j)
+         call update_hna_part(cache_arrays, part_idx, link_idx, link_idx + 1, atom_map)
       end do
    end do
 end subroutine
@@ -389,14 +381,13 @@ subroutine clear_node_dirs(cache_arrays, node_idx)
 ! written depend on the choice.
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
-   integer(IK) :: first_link_idx, last_link_idx
+   integer(IK) :: first_link, last_link
 
-   first_link_idx = cache_arrays%nodes(node_idx)%link_offset + 1
-   last_link_idx = cache_arrays%nodes(node_idx)%link_offset &
-                 + cache_arrays%nodes(node_idx)%n_links
+   first_link = cache_arrays%nodes(node_idx)%first_link
+   last_link = cache_arrays%nodes(node_idx)%last_link
 
-   cache_arrays%itemdir1_entries(:, first_link_idx:last_link_idx) = 0
-   cache_arrays%itemdir2_entries(:, first_link_idx:last_link_idx) = 0
+   cache_arrays%itemdir1_entries(:, first_link:last_link) = 0
+   cache_arrays%itemdir2_entries(:, first_link:last_link) = 0
 end subroutine
 
 recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
@@ -411,20 +402,17 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
 
    integer(IK) :: i, idx1, idx2
    integer(IK) :: child_node_idx, split_part_idx
-   integer(IK) :: n_items1, n_items2
+   integer(IK) :: n_items, items_offset
    real(RK) :: min_dist, current_dist
    integer(IK) :: greedy_idx1, greedy_idx2
    integer(IK) :: item1_idx, item2_idx
-   integer(IK) :: items1_offset, items2_offset
 
-   do i = 1, cache_arrays%nodes(node_idx)%n_children
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
       split_part_idx = cache_arrays%nodes(child_node_idx)%split_part_idx
 
-      n_items1 = cache_arrays%parts(split_part_idx)%n_items1
-      n_items2 = cache_arrays%parts(split_part_idx)%n_items2
-      items1_offset = cache_arrays%parts(split_part_idx)%items1_offset
-      items2_offset = cache_arrays%parts(split_part_idx)%items2_offset
+      n_items = cache_arrays%parts(split_part_idx)%n_items
+      items_offset = cache_arrays%parts(split_part_idx)%items_offset
 
       ! Closest pair of the split part. The indices start at the first pair
       ! so that they stay valid even if no distance compares below huge
@@ -433,10 +421,10 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
       greedy_idx1 = 1
       greedy_idx2 = 1
 
-      do idx1 = 1, n_items1
-         item1_idx = cache_arrays%atomidcs1(items1_offset + idx1)
-         do idx2 = 1, n_items2
-            item2_idx = cache_arrays%atomidcs2(items2_offset + idx2)
+      do idx1 = 1, n_items
+         item1_idx = cache_arrays%atomidcs1(items_offset + idx1)
+         do idx2 = 1, n_items
+            item2_idx = cache_arrays%atomidcs2(items_offset + idx2)
 
             current_dist = sum((coords1(:, item1_idx) - coords2(:, item2_idx))**2)
 
@@ -465,7 +453,7 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
    ! Local variables
    type(partmap_t) :: greedy_map
 
-   call submap_init(greedy_map, cache_arrays%n_atoms1)
+   call submap_init(greedy_map, cache_arrays%n_atoms)
 
    ! Pairs already fixed by the self-consistent partition
    call collect_leaf_assignments(cache_arrays, 1, greedy_map)
@@ -526,7 +514,7 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
    split_part_idx = cache_arrays%nodes(node_idx)%split_part_idx
 
    ! Pair the first atom of molecule 1 with each atom of molecule 2
-   do j = 1, cache_arrays%parts(split_part_idx)%n_items2
+   do j = 1, cache_arrays%parts(split_part_idx)%n_items
       ! Pairs are only appended, so the size is enough to roll back
       saved_size = this_map%subset_size
 
@@ -553,7 +541,7 @@ subroutine assign_atoms_global(coords1, coords2, cache_arrays, register)
    ! Local variables
    type(partmap_t) :: this_map
 
-   call submap_init(this_map, cache_arrays%n_atoms1)
+   call submap_init(this_map, cache_arrays%n_atoms)
 
    ! Pairs already fixed by the self-consistent partition
    call collect_leaf_assignments(cache_arrays, 1, this_map)
@@ -594,13 +582,13 @@ recursive subroutine recur_assign_atoms_local(coords1, coords2, cache_arrays, &
    real(RK) :: branch_dist, min_branch_dist
 
    ! Leaves need no work maps
-   if (cache_arrays%nodes(node_idx)%n_children == 0) return
+   if (size(cache_arrays%nodes(node_idx)%child_indices) == 0) return
 
    ! Allocated once per call and emptied for each child
-   call submap_init(best_branch_map, cache_arrays%n_atoms1)
-   call submap_init(branch_map, cache_arrays%n_atoms1)
+   call submap_init(best_branch_map, cache_arrays%n_atoms)
+   call submap_init(branch_map, cache_arrays%n_atoms)
 
-   do i = 1, cache_arrays%nodes(node_idx)%n_children
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
       split_part_idx = cache_arrays%nodes(child_node_idx)%split_part_idx
 
@@ -608,7 +596,7 @@ recursive subroutine recur_assign_atoms_local(coords1, coords2, cache_arrays, &
       best_branch_map%subset_size = 0
 
       ! Pair the first atom of molecule 1 with each atom of molecule 2
-      do j = 1, cache_arrays%parts(split_part_idx)%n_items2
+      do j = 1, cache_arrays%parts(split_part_idx)%n_items
          branch_map%subset_size = 0
 
          ! Individualize the pair and propagate it through the branch
@@ -646,7 +634,7 @@ subroutine assign_atoms_local(coords1, coords2, cache_arrays, mapping1, total_di
    ! Local variables
    type(partmap_t) :: best_map
 
-   call submap_init(best_map, cache_arrays%n_atoms1)
+   call submap_init(best_map, cache_arrays%n_atoms)
 
    ! Pairs already fixed by the self-consistent partition
    call collect_leaf_assignments(cache_arrays, 1, best_map)
@@ -676,26 +664,24 @@ function estimate_unassigned_lower_bound(coords1, coords2, cache_arrays, node_id
    integer(IK), intent(in) :: node_idx
    real(RK) :: dist, min_dist, lower_bound
    integer(IK) :: child_idx, split_part_idx, item1_idx, item2_idx
-   integer(IK) :: items1_offset, items2_offset, n_items1, n_items2
+   integer(IK) :: items_offset, n_items
    integer(IK) :: i, j, k
    
    lower_bound = 0.0_RK
    
-   do i = 1, cache_arrays%nodes(node_idx)%n_children
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       child_idx = cache_arrays%nodes(node_idx)%child_indices(i)
       split_part_idx = cache_arrays%nodes(child_idx)%split_part_idx
       
-      items1_offset = cache_arrays%parts(split_part_idx)%items1_offset
-      n_items1 = cache_arrays%parts(split_part_idx)%n_items1
-      items2_offset = cache_arrays%parts(split_part_idx)%items2_offset
-      n_items2 = cache_arrays%parts(split_part_idx)%n_items2
+      items_offset = cache_arrays%parts(split_part_idx)%items_offset
+      n_items = cache_arrays%parts(split_part_idx)%n_items
       
-      do j = 1, n_items1
-         item1_idx = cache_arrays%atomidcs1(items1_offset + j)
+      do j = 1, n_items
+         item1_idx = cache_arrays%atomidcs1(items_offset + j)
          min_dist = huge(min_dist)
          
-         do k = 1, n_items2
-            item2_idx = cache_arrays%atomidcs2(items2_offset + k)
+         do k = 1, n_items
+            item2_idx = cache_arrays%atomidcs2(items_offset + k)
             dist = sum((coords1(:, item1_idx) - coords2(:, item2_idx))**2)
             
             if (dist < min_dist) then
@@ -730,7 +716,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
    logical(LK) :: branch_success, child_success
    real(RK) :: remaining_budget, lower_bound_estimate
 
-   if (cache_arrays%nodes(node_idx)%n_children == 0) then
+   if (size(cache_arrays%nodes(node_idx)%child_indices) == 0) then
       success = .TRUE.
       return
    end if
@@ -745,10 +731,10 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
    end if
 
    ! Allocated once per call and emptied for each child
-   call submap_init(best_branch_map, cache_arrays%n_atoms1)
-   call submap_init(branch_map, cache_arrays%n_atoms1)
+   call submap_init(best_branch_map, cache_arrays%n_atoms)
+   call submap_init(branch_map, cache_arrays%n_atoms)
 
-   do i = 1, cache_arrays%nodes(node_idx)%n_children
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       ! Budget exhausted by the previous children
       if (remaining_budget < 0) then
          success = .FALSE.
@@ -763,7 +749,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
       best_branch_map%subset_size = 0
 
       ! Pair the first atom of molecule 1 with each atom of molecule 2
-      do j = 1, cache_arrays%parts(split_part_idx)%n_items2
+      do j = 1, cache_arrays%parts(split_part_idx)%n_items
          branch_map%subset_size = 0
 
          ! Individualize the pair and propagate it through the branch
@@ -821,7 +807,7 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
 
    total_budget = mapdist + SQDIST_TOL
 
-   call submap_init(best_map, cache_arrays%n_atoms1)
+   call submap_init(best_map, cache_arrays%n_atoms)
 
    ! Pairs already fixed by the self-consistent partition
    call collect_leaf_assignments(cache_arrays, 1, best_map)
