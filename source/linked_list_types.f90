@@ -20,10 +20,11 @@ module linked_list_types
 ! parts are subdivided dynamically. See indexed_list_types for the array
 ! form used by the searches.
 !
-! Parts and chain nodes keep a global index, assigned from counters shared
-! by all nodes of a tree (allocated by the root, pointed to by the others),
-! which becomes their position in the array form. The shared counters of
-! atoms, links and part references only size the arrays.
+! Parts keep a global index, assigned at creation from a counter shared by
+! all parts of a tree (allocated by the root, pointed to by the others):
+! signatures encode it while the tree is built, and it becomes the position
+! of the part in the array form. Chain trees need no counters: the array
+! form numbers their nodes and links while converting them.
 !
 ! DEBUG_TESTS checks only guard misuse that would otherwise go unnoticed,
 ! such as deleting a tree from a node other than its root. A null pointer
@@ -71,7 +72,6 @@ end type
 ! nodes (add_link) and candidate lists (new_bare_link) have none.
 type, public :: chain_node_t
    integer(IK) :: n_parts = 0
-   integer(IK), pointer :: total_partrefs => null()
    type(chain_node_t), pointer :: next_link => null()
    type(partref_node_t), pointer :: first_partref => null()
    type(partref_node_t), pointer :: last_partref => null()
@@ -82,16 +82,13 @@ end type
 ! Chain: assignment tree node, or the sequence of refinement levels of a
 ! partition. split_part is the part individualized at the node (null for
 ! the root). n_atoms1 and n_atoms2 size the vertex directories of the
-! level links, which only root chains have.
+! level links, which only root chains (is_root) have.
 type, public :: chaintree_node_t
+   logical(LK) :: is_root = .FALSE.
    integer(IK) :: n_links = 0
    integer(IK) :: n_children = 0
-   integer(IK) :: global_idx = 0
    integer(IK) :: n_atoms1 = 0
    integer(IK) :: n_atoms2 = 0
-   integer(IK), pointer :: total_chains => null()
-   integer(IK), pointer :: total_links => null()
-   integer(IK), pointer :: total_partrefs => null()
    type(chaintree_node_t), pointer :: first_child_chain => null()
    type(chaintree_node_t), pointer :: last_child_chain => null()
    type(chaintree_node_t), pointer :: next_sibling_chain => null()
@@ -108,8 +105,6 @@ type, public :: partition_node_t
    integer(IK) :: n_items2 = 0
    integer(IK) :: n_children = 0
    integer(IK), pointer :: total_parts => null()
-   integer(IK), pointer :: total_items1 => null()
-   integer(IK), pointer :: total_items2 => null()
    type(item_node_t), pointer :: first_item1 => null()
    type(item_node_t), pointer :: first_item2 => null()
    type(item_node_t), pointer :: last_item1 => null()
@@ -192,14 +187,9 @@ function new_root_part() result(part)
    part => new_bare_part()
    part%global_idx = 1
 
-   ! Counters shared by the whole tree
+   ! Counter shared by the whole tree
    allocate(part%total_parts)
-   allocate(part%total_items1)
-   allocate(part%total_items2)
-
    part%total_parts = 1
-   part%total_items1 = 0
-   part%total_items2 = 0
 end function
 
 function new_child_part(parent_part) result(child_part)
@@ -210,10 +200,8 @@ function new_child_part(parent_part) result(child_part)
    child_part%depth = parent_part%depth + 1
    child_part%parent_part => parent_part
 
-   ! Share the tree counters
+   ! Share the tree counter
    child_part%total_parts => parent_part%total_parts
-   child_part%total_items1 => parent_part%total_items1
-   child_part%total_items2 => parent_part%total_items2
 
    child_part%total_parts = child_part%total_parts + 1
    child_part%global_idx = child_part%total_parts
@@ -237,8 +225,6 @@ subroutine link_part(link, part)
    allocate(newref)
    newref%part => part
 
-   link%total_partrefs = link%total_partrefs + 1
-
    if (.not. associated(link%first_partref)) then
       link%first_partref => newref
    else
@@ -257,8 +243,6 @@ subroutine add_new_item1(part, idx)
    allocate(new_item)
    new_item%idx = idx
 
-   part%total_items1 = part%total_items1 + 1
-
    if (.not. associated(part%first_item1)) then
       part%first_item1 => new_item
    else
@@ -276,8 +260,6 @@ subroutine add_new_item2(part, idx)
 
    allocate(new_item)
    new_item%idx = idx
-
-   part%total_items2 = part%total_items2 + 1
 
    if (.not. associated(part%first_item2)) then
       part%first_item2 => new_item
@@ -324,29 +306,24 @@ end subroutine
 
 subroutine delete_chain_tree(root_chain)
 ! Delete a whole chain tree (an assignment tree, or a single chain such as
-! hna_chain): every chain node, its links and the counters shared by the
-! tree, which new_root_chain allocates. The referenced parts are preserved.
+! hna_chain): every chain node and its links. The referenced parts are
+! preserved.
    type(chaintree_node_t), pointer, intent(inout) :: root_chain
 
    if (DEBUG_TESTS) then
-      ! Only the root owns the shared counters: freeing them from another
-      ! node would leave the rest of the tree pointing to freed memory
-      if (root_chain%global_idx /= 1) then
+      ! A node does not know its parent, so deleting a subtree would leave
+      ! the parent pointing to freed memory
+      if (.not. root_chain%is_root) then
          error stop 'delete_chain_tree: root_chain is not the root of its tree'
       end if
    end if
 
    call delete_chain_children(root_chain)
-
-   deallocate(root_chain%total_chains)
-   deallocate(root_chain%total_links)
-   deallocate(root_chain%total_partrefs)
-
    call delete_chain(root_chain)
 end subroutine
 
 recursive subroutine delete_chain_children(parent_chain)
-! Delete all descendants of a chain node (not the shared counters)
+! Delete all descendants of a chain node
    type(chaintree_node_t), pointer, intent(in) :: parent_chain
    type(chaintree_node_t), pointer :: child_chain, next_child
 
@@ -381,12 +358,12 @@ subroutine delete_link(link)
 end subroutine
 
 subroutine delete_part_tree(partition_tree)
-! Delete a whole part tree and its counters
+! Delete a whole part tree and its shared counter
    type(partition_node_t), pointer, intent(inout) :: partition_tree
 
    if (DEBUG_TESTS) then
-      ! Only the root owns the shared counters: freeing them from another
-      ! part would leave the rest of the tree pointing to freed memory
+      ! Only the root owns the shared counter: freeing it from another part
+      ! would leave the rest of the tree pointing to freed memory
       if (associated(partition_tree%parent_part)) then
          error stop 'delete_part_tree: partition_tree is not the root of its tree'
       end if
@@ -395,8 +372,6 @@ subroutine delete_part_tree(partition_tree)
    call delete_part_children(partition_tree)
 
    deallocate(partition_tree%total_parts)
-   deallocate(partition_tree%total_items1)
-   deallocate(partition_tree%total_items2)
 
    call delete_part(partition_tree)
 end subroutine
@@ -449,17 +424,9 @@ function new_root_chain(n_atoms1, n_atoms2) result(chain)
    type(chaintree_node_t), pointer :: chain
 
    allocate(chain)
-   chain%global_idx = 1
+   chain%is_root = .TRUE.
    chain%n_atoms1 = n_atoms1
    chain%n_atoms2 = n_atoms2
-
-   ! Counters shared by the whole tree
-   allocate(chain%total_chains)
-   allocate(chain%total_links)
-   allocate(chain%total_partrefs)
-   chain%total_chains = 1
-   chain%total_links = 0
-   chain%total_partrefs = 0
 end function
 
 function new_bare_link() result(link)
@@ -477,9 +444,6 @@ subroutine add_link(chain)
    type(chain_node_t), pointer :: link
 
    allocate(link)
-   link%total_partrefs => chain%total_partrefs
-
-   chain%total_links = chain%total_links + 1
 
    if (.not. associated(chain%first_link)) then
       chain%first_link => link
@@ -499,7 +463,7 @@ function new_chain_link(chain) result(link)
    if (DEBUG_TESTS) then
       ! Only root chains hold the atom counts that size the directory; any
       ! other chain would get empty directories, written out of bounds
-      if (chain%global_idx /= 1) then
+      if (.not. chain%is_root) then
          error stop 'new_chain_link: level links belong to root chains only'
       end if
    end if
@@ -571,14 +535,6 @@ function new_child_chain(chain, split_part) result(new_chain)
    allocate(new_chain)
    new_chain%split_part => split_part
 
-   ! Share the tree counters
-   new_chain%total_chains => chain%total_chains
-   new_chain%total_links => chain%total_links
-   new_chain%total_partrefs => chain%total_partrefs
-
-   new_chain%total_chains = new_chain%total_chains + 1
-   new_chain%global_idx = new_chain%total_chains
-
    ! Append to the children of the parent
    if (.not. associated(chain%first_child_chain)) then
       chain%first_child_chain => new_chain
@@ -594,7 +550,7 @@ subroutine add_branch_part(link, part)
 ! Insert a reference to part in link, keeping the list sorted by increasing
 ! size, so that the smallest parts are individualized first. Parts with a
 ! single pair need no individualization and are skipped. Used for
-! candidate lists only, so the global partref counter is not updated.
+! candidate lists only.
    type(chain_node_t), target, intent(inout) :: link
    type(partition_node_t), target, intent(in) :: part
    type(partref_node_t), pointer :: partref, prevref, newref

@@ -31,8 +31,9 @@ module indexed_list_types
 !  - every assignment tree node but the root (node 1) has a split part with
 !    at least two pairs, whose two children are the individualized pair and
 !    the rest, and at least one link;
-!  - nodes are numbered parents first;
 !  - every array entry is written once by the conversion.
+! The conversion numbers the assignment tree nodes in preorder, so a node
+! always comes before its descendants.
 use, intrinsic :: iso_fortran_env, only: int64, real64
 use parameters
 use common_types
@@ -78,8 +79,9 @@ end type
 
 ! Partition tree, assignment tree and adjacency lists in array form. parts
 ! are the parts of the partition tree, nodes the assignment tree nodes
-! (chains in the linked form) and links their refinement levels, each
-! indexed as in the linked form (global_idx), links in conversion order.
+! (chains in the linked form) and links their refinement levels. Parts keep
+! the indices they got when created (global_idx); nodes are numbered in
+! preorder and links in the order of their nodes.
 type, public :: array_trees_t
    ! Atoms of all parts, in contiguous segments per part (see part_item_t)
    integer(IK), allocatable :: atomidcs1(:)
@@ -116,7 +118,8 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    type(chaintree_node_t), pointer, intent(in) :: assignment_tree
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(array_trees_t), intent(out) :: cache_arrays
-   integer(IK) :: item_idx, partref_idx, link_idx
+   integer(IK) :: n_items1, n_items2, n_nodes, n_links, n_partrefs
+   integer(IK) :: item_idx, node_idx, partref_idx, link_idx
 
    if (DEBUG_TESTS) then
       ! Both molecules are indexed up to n_atoms
@@ -130,9 +133,12 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    cache_arrays%n_atoms = size(adjcs1)
 
    ! Partition tree. Every atom segment and part is written by the
-   ! conversion.
-   allocate(cache_arrays%atomidcs1(partition_tree%total_items1))
-   allocate(cache_arrays%atomidcs2(partition_tree%total_items2))
+   ! conversion. Parts keep the indices they got when created.
+   n_items1 = 0
+   n_items2 = 0
+   call count_part_items(partition_tree, n_items1, n_items2)
+   allocate(cache_arrays%atomidcs1(n_items1))
+   allocate(cache_arrays%atomidcs2(n_items2))
    allocate(cache_arrays%parts(partition_tree%total_parts))
 
    ! Mark every part as not converted (see check_cache_arrays)
@@ -141,46 +147,92 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    item_idx = 0
    call convert_parts_recurse(partition_tree, cache_arrays, item_idx)
 
-   ! Assignment tree. Every link, node and part reference is written by the
-   ! conversion; the vertex directories must start empty.
-   allocate(cache_arrays%links(assignment_tree%total_links))
-   allocate(cache_arrays%nodes(assignment_tree%total_chains))
-   allocate(cache_arrays%partref_entries(assignment_tree%total_partrefs))
-   allocate(cache_arrays%itemdir1_entries(cache_arrays%n_atoms, assignment_tree%total_links))
-   allocate(cache_arrays%itemdir2_entries(cache_arrays%n_atoms, assignment_tree%total_links))
+   ! Assignment tree. Nodes, links and part references are numbered in the
+   ! order the conversion visits them, and every one is written; the vertex
+   ! directories must start empty.
+   n_nodes = 0
+   n_links = 0
+   n_partrefs = 0
+   call count_chain_tree(assignment_tree, n_nodes, n_links, n_partrefs)
+   allocate(cache_arrays%links(n_links))
+   allocate(cache_arrays%nodes(n_nodes))
+   allocate(cache_arrays%partref_entries(n_partrefs))
+   allocate(cache_arrays%itemdir1_entries(cache_arrays%n_atoms, n_links))
+   allocate(cache_arrays%itemdir2_entries(cache_arrays%n_atoms, n_links))
 
    cache_arrays%itemdir1_entries = 0
    cache_arrays%itemdir2_entries = 0
 
-   ! Mark every node as not converted (see check_cache_arrays)
-   if (DEBUG_TESTS) cache_arrays%nodes(:)%split_part_idx = -1
-
+   node_idx = 0
    partref_idx = 0
    link_idx = 0
-   call convert_chains_recurse(assignment_tree, cache_arrays, partref_idx, link_idx, &
+   call convert_chains_recurse(assignment_tree, cache_arrays, node_idx, partref_idx, link_idx, &
          cache_arrays%partial_combinations, cache_arrays%total_combinations)
 
    if (DEBUG_TESTS) then
-      call check_cache_arrays(cache_arrays, item_idx, link_idx, partref_idx)
+      call check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partref_idx)
    end if
 end subroutine
 
-subroutine check_cache_arrays(cache_arrays, item_idx, link_idx, partref_idx)
+recursive subroutine count_part_items(part, n_items1, n_items2)
+! Add the atoms of each molecule in part and its subtree to n_items1 and
+! n_items2
+   type(partition_node_t), pointer, intent(in) :: part
+   integer(IK), intent(inout) :: n_items1, n_items2
+   type(partition_node_t), pointer :: child_part
+
+   n_items1 = n_items1 + part%n_items1
+   n_items2 = n_items2 + part%n_items2
+
+   child_part => part%first_child_part
+   do while (associated(child_part))
+      call count_part_items(child_part, n_items1, n_items2)
+      child_part => child_part%next_sibling_part
+   end do
+end subroutine
+
+recursive subroutine count_chain_tree(chain, n_nodes, n_links, n_partrefs)
+! Add the nodes, links and part references of the subtree of chain to
+! n_nodes, n_links and n_partrefs
+   type(chaintree_node_t), pointer, intent(in) :: chain
+   integer(IK), intent(inout) :: n_nodes, n_links, n_partrefs
+   type(chaintree_node_t), pointer :: child_chain
+   type(chain_node_t), pointer :: link
+
+   n_nodes = n_nodes + 1
+   n_links = n_links + chain%n_links
+
+   link => chain%first_link
+   do while (associated(link))
+      n_partrefs = n_partrefs + link%n_parts
+      link => link%next_link
+   end do
+
+   child_chain => chain%first_child_chain
+   do while (associated(child_chain))
+      call count_chain_tree(child_chain, n_nodes, n_links, n_partrefs)
+      child_chain => child_chain%next_sibling_chain
+   end do
+end subroutine
+
+subroutine check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partref_idx)
 ! DEBUG_TESTS checks of a finished conversion. The arrays are not zeroed
 ! first, so an entry the conversion missed would hold garbage: the counts
-! of written atoms, links and part references must match the allocated
-! sizes, and every part and node must have been written. The children of
-! every part must also hold exactly its atoms (check_children_cover).
+! of written atoms, nodes, links and part references must match the
+! allocated sizes, and every part must have been written (parts are stored
+! at their creation indices, the rest in sequence). The children of every
+! part must also hold exactly its atoms (check_children_cover).
    type(array_trees_t), intent(in) :: cache_arrays
-   integer(IK), intent(in) :: item_idx, link_idx, partref_idx
+   integer(IK), intent(in) :: item_idx, node_idx, link_idx, partref_idx
 
    if (item_idx /= size(cache_arrays%atomidcs1) .or. item_idx /= size(cache_arrays%atomidcs2) &
-       .or. link_idx /= size(cache_arrays%links) .or. partref_idx /= size(cache_arrays%partref_entries)) then
-      error stop 'cache_trees: the tree counters do not match the converted entries'
+       .or. node_idx /= size(cache_arrays%nodes) .or. link_idx /= size(cache_arrays%links) &
+       .or. partref_idx /= size(cache_arrays%partref_entries)) then
+      error stop 'cache_trees: the counted sizes do not match the converted entries'
    end if
 
-   if (any(cache_arrays%parts(:)%n_children < 0) .or. any(cache_arrays%nodes(:)%split_part_idx < 0)) then
-      error stop 'cache_trees: some part or node was not converted'
+   if (any(cache_arrays%parts(:)%n_children < 0)) then
+      error stop 'cache_trees: some part was not converted'
    end if
 
    call check_children_cover(cache_arrays, cache_arrays%atomidcs1)
@@ -312,18 +364,20 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
    end do
 end subroutine
 
-recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, link_idx, &
+recursive subroutine convert_chains_recurse(chain, cache_arrays, node_idx, partref_idx, link_idx, &
                                             partial_combinations, total_combinations)
-! Store the node chain and its subtree at their global indices, and return
-! the combination statistics of the subtree: total_combinations is the
-! number of complete assignments (product over the children of the pair
-! choices times their own totals) and partial_combinations the number of
-! leaves visited by the local search (sum over the children of the same
-! terms). partref_idx and link_idx are the last used positions of
-! partref_entries and links.
+! Store the node chain and its subtree, numbering the nodes in preorder, and
+! return the combination statistics of the subtree: total_combinations is
+! the number of complete assignments (product over the children of the
+! pair choices times their own totals) and partial_combinations the number
+! of leaves visited by the local search (sum over the children of the same
+! terms). node_idx, partref_idx and link_idx are the last used positions of
+! nodes, partref_entries and links. In preorder a node comes before its
+! descendants, which the global search relies on, and the links of a node
+! come before those of its descendants.
    type(chaintree_node_t), pointer, intent(in) :: chain
    type(array_trees_t), intent(inout) :: cache_arrays
-   integer(IK), intent(inout) :: partref_idx, link_idx
+   integer(IK), intent(inout) :: node_idx, partref_idx, link_idx
    real(RK), intent(out) :: partial_combinations, total_combinations
    type(chaintree_node_t), pointer :: child_chain
    type(chain_node_t), pointer :: link
@@ -341,13 +395,10 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
       total_combinations = 1
    end if
 
-   chain_idx = chain%global_idx
+   node_idx = node_idx + 1
+   chain_idx = node_idx
 
    if (DEBUG_TESTS) then
-      ! An out-of-range index would write outside nodes
-      if (chain_idx < 1 .or. chain_idx > size(cache_arrays%nodes)) then
-         error stop 'convert_chains_recurse: node index out of range'
-      end if
       if (chain_idx > 1) then
          ! The searches index parts with the split part of every non-root
          ! node, and assign_pair_to_children puts the chosen pair in its
@@ -379,20 +430,6 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
       cache_arrays%nodes(chain_idx)%split_part_idx = 0
    end if
 
-   allocate(cache_arrays%nodes(chain_idx)%child_indices(chain%n_children))
-   child_chain => chain%first_child_chain
-   n_children = 0
-   do while (associated(child_chain))
-      n_children = n_children + 1
-      cache_arrays%nodes(chain_idx)%child_indices(n_children) = child_chain%global_idx
-      if (DEBUG_TESTS) then
-         if (child_chain%global_idx <= chain_idx) then
-            error stop 'convert_chains_recurse: child numbered before its parent'
-         end if
-      end if
-      child_chain => child_chain%next_sibling_chain
-   end do
-
    ! Links after the last used position
    cache_arrays%nodes(chain_idx)%first_link = link_idx + 1
 
@@ -414,9 +451,14 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
 
    cache_arrays%nodes(chain_idx)%last_link = link_idx
 
+   ! Children: each one takes the next index, then its subtree the following
+   allocate(cache_arrays%nodes(chain_idx)%child_indices(chain%n_children))
+   n_children = 0
    child_chain => chain%first_child_chain
    do while (associated(child_chain))
-      call convert_chains_recurse(child_chain, cache_arrays, partref_idx, link_idx, &
+      n_children = n_children + 1
+      cache_arrays%nodes(chain_idx)%child_indices(n_children) = node_idx + 1
+      call convert_chains_recurse(child_chain, cache_arrays, node_idx, partref_idx, link_idx, &
                                   child_combinations, child_product)
 
       ! The first atom of molecule 1 is paired with each atom of molecule 2

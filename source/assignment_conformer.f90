@@ -456,8 +456,8 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
 ! Exhaustive enumeration of complete assignments: every pair choice of the
 ! split part of node node_idx is combined with every choice of the nodes
 ! after it, and each complete assignment is scored by its sum of squared
-! distances after optimal superposition. Nodes are numbered parents first
-! and every node but the root has a split part (see indexed_list_types), so
+! distances after optimal superposition. Nodes are numbered in preorder and
+! every node but the root has a split part (see indexed_list_types), so
 ! walking nodes 2..size(nodes) in order individualizes every
 ! split part after the node that creates it. The cost is the product of
 ! the branch possibilities, so this is only used when that product is small
