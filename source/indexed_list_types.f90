@@ -43,7 +43,7 @@ public cache_trees
 public print_chain_tree_array
 
 ! Part of the HNA partition tree
-type, public :: partree_item_t
+type, public :: part_item_t
    integer(IK) :: n_children
    ! Indices of the children (empty for a leaf)
    integer(IK), allocatable :: child_indices(:)
@@ -59,7 +59,7 @@ type, public :: partree_item_t
 end type
 
 ! Link: one refinement level of an assignment tree node
-type, public :: chain_item_t
+type, public :: link_item_t
    integer(IK) :: n_parts
    ! Parts refined at this level:
    ! partref_entries(partref_offset+1 : partref_offset+n_parts)
@@ -67,24 +67,27 @@ type, public :: chain_item_t
 end type
 
 ! Assignment tree node
-type, public :: assigntree_item_t
+type, public :: node_item_t
    integer(IK) :: n_links, n_children
    ! Part individualized at this node (0 = none, for the root)
    integer(IK) :: split_part_idx
    ! Indices of the children (empty for a leaf)
    integer(IK), allocatable :: child_indices(:)
-   ! Links of the node: chain(link_offset+1 : link_offset+n_links)
+   ! Links of the node: links(link_offset+1 : link_offset+n_links)
    integer(IK) :: link_offset
 end type
 
-! Partition tree, assignment tree and adjacency lists in array form
+! Partition tree, assignment tree and adjacency lists in array form. parts
+! are the parts of the partition tree, nodes the assignment tree nodes
+! (chains in the linked form) and links their refinement levels, each
+! indexed as in the linked form (global_idx), links in conversion order.
 type, public :: array_trees_t
    ! Atoms of all parts, in contiguous segments per part
    integer(IK), allocatable :: atomidcs1(:)
    integer(IK), allocatable :: atomidcs2(:)
-   type(chain_item_t), allocatable :: chain(:)
-   type(partree_item_t), allocatable :: partree(:)
-   type(assigntree_item_t), allocatable :: assignment_tree(:)
+   type(link_item_t), allocatable :: links(:)
+   type(part_item_t), allocatable :: parts(:)
+   type(node_item_t), allocatable :: nodes(:)
    ! Vertex directories [atom, link]: part of each atom at each link
    ! (0 = not placed at that link). Each link is a column, so the
    ! consecutive links of a node are cleared as one contiguous block.
@@ -124,10 +127,10 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    ! conversion.
    allocate(cache_arrays%atomidcs1(partition_tree%total_items1))
    allocate(cache_arrays%atomidcs2(partition_tree%total_items2))
-   allocate(cache_arrays%partree(partition_tree%total_parts))
+   allocate(cache_arrays%parts(partition_tree%total_parts))
 
    ! Mark every part as not converted (see check_cache_arrays)
-   if (DEBUG_TESTS) cache_arrays%partree(:)%n_children = -1
+   if (DEBUG_TESTS) cache_arrays%parts(:)%n_children = -1
 
    item1_idx = 0
    item2_idx = 0
@@ -135,8 +138,8 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
 
    ! Assignment tree. Every link, node and part reference is written by the
    ! conversion; the vertex directories must start empty.
-   allocate(cache_arrays%chain(assignment_tree%total_links))
-   allocate(cache_arrays%assignment_tree(assignment_tree%total_chains))
+   allocate(cache_arrays%links(assignment_tree%total_links))
+   allocate(cache_arrays%nodes(assignment_tree%total_chains))
    allocate(cache_arrays%partref_entries(assignment_tree%total_partrefs))
    allocate(cache_arrays%itemdir1_entries(size(adjcs1), assignment_tree%total_links))
    allocate(cache_arrays%itemdir2_entries(size(adjcs2), assignment_tree%total_links))
@@ -145,7 +148,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    cache_arrays%itemdir2_entries = 0
 
    ! Mark every node as not converted (see check_cache_arrays)
-   if (DEBUG_TESTS) cache_arrays%assignment_tree(:)%n_children = -1
+   if (DEBUG_TESTS) cache_arrays%nodes(:)%n_children = -1
 
    partref_idx = 0
    link_idx = 0
@@ -167,18 +170,18 @@ subroutine check_cache_arrays(cache_arrays, n_atoms2, item1_idx, item2_idx, link
    integer(IK), intent(in) :: n_atoms2, item1_idx, item2_idx, link_idx, partref_idx
 
    if (item1_idx /= size(cache_arrays%atomidcs1) .or. item2_idx /= size(cache_arrays%atomidcs2) &
-       .or. link_idx /= size(cache_arrays%chain) .or. partref_idx /= size(cache_arrays%partref_entries)) then
+       .or. link_idx /= size(cache_arrays%links) .or. partref_idx /= size(cache_arrays%partref_entries)) then
       error stop 'cache_trees: the tree counters do not match the converted entries'
    end if
 
-   if (any(cache_arrays%partree(:)%n_children < 0) .or. any(cache_arrays%assignment_tree(:)%n_children < 0)) then
+   if (any(cache_arrays%parts(:)%n_children < 0) .or. any(cache_arrays%nodes(:)%n_children < 0)) then
       error stop 'cache_trees: some part or node was not converted'
    end if
 
-   call check_children_cover(cache_arrays, cache_arrays%atomidcs1, cache_arrays%partree(:)%items1_offset, &
-         cache_arrays%partree(:)%n_items1, cache_arrays%n_atoms1)
-   call check_children_cover(cache_arrays, cache_arrays%atomidcs2, cache_arrays%partree(:)%items2_offset, &
-         cache_arrays%partree(:)%n_items2, n_atoms2)
+   call check_children_cover(cache_arrays, cache_arrays%atomidcs1, cache_arrays%parts(:)%items1_offset, &
+         cache_arrays%parts(:)%n_items1, cache_arrays%n_atoms1)
+   call check_children_cover(cache_arrays, cache_arrays%atomidcs2, cache_arrays%parts(:)%items2_offset, &
+         cache_arrays%parts(:)%n_items2, n_atoms2)
 end subroutine
 
 subroutine check_children_cover(cache_arrays, atomidcs, items_offset, n_items, n_atoms)
@@ -195,7 +198,7 @@ subroutine check_children_cover(cache_arrays, atomidcs, items_offset, n_items, n
 
    owner = 1
    do part_idx = 1, size(n_items)
-      if (cache_arrays%partree(part_idx)%n_children == 0) cycle
+      if (cache_arrays%parts(part_idx)%n_children == 0) cycle
 
       if (part_idx /= 1) then
          do i = 1, n_items(part_idx)
@@ -204,8 +207,8 @@ subroutine check_children_cover(cache_arrays, atomidcs, items_offset, n_items, n
       end if
 
       n_found = 0
-      do k = 1, cache_arrays%partree(part_idx)%n_children
-         child_idx = cache_arrays%partree(part_idx)%child_indices(k)
+      do k = 1, cache_arrays%parts(part_idx)%n_children
+         child_idx = cache_arrays%parts(part_idx)%child_indices(k)
          do i = 1, n_items(child_idx)
             atom = atomidcs(items_offset(child_idx) + i)
             if (atom < 1 .or. atom > n_atoms) then
@@ -238,16 +241,16 @@ subroutine convert_signature(part, cache_arrays, part_idx)
    logical(LK) :: found
 
    ! Edge codes (see adjacency::edge_code) of the neighbors with a part
-   cache_arrays%partree(part_idx)%signature_size = size(part%signature)
+   cache_arrays%parts(part_idx)%signature_size = size(part%signature)
 
    n_unique = 0
    do i = 1, size(part%signature)
       found = .FALSE.
 
       do j = 1, n_unique
-         if (cache_arrays%partree(part_idx)%signature_values(j) == part%signature(i)) then
-            cache_arrays%partree(part_idx)%signature_frequencies(j) = &
-               cache_arrays%partree(part_idx)%signature_frequencies(j) + 1
+         if (cache_arrays%parts(part_idx)%signature_values(j) == part%signature(i)) then
+            cache_arrays%parts(part_idx)%signature_frequencies(j) = &
+               cache_arrays%parts(part_idx)%signature_frequencies(j) + 1
             found = .TRUE.
             exit
          end if
@@ -255,12 +258,12 @@ subroutine convert_signature(part, cache_arrays, part_idx)
 
       if (.not. found) then
          n_unique = n_unique + 1
-         cache_arrays%partree(part_idx)%signature_values(n_unique) = part%signature(i)
-         cache_arrays%partree(part_idx)%signature_frequencies(n_unique) = 1
+         cache_arrays%parts(part_idx)%signature_values(n_unique) = part%signature(i)
+         cache_arrays%parts(part_idx)%signature_frequencies(n_unique) = 1
       end if
    end do
 
-   cache_arrays%partree(part_idx)%signature_unique_count = n_unique
+   cache_arrays%parts(part_idx)%signature_unique_count = n_unique
 end subroutine
 
 recursive subroutine convert_parts_recurse(part, cache_arrays, item1_idx, item2_idx)
@@ -276,8 +279,8 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item1_idx, item2_
    part_idx = part%global_idx
 
    if (DEBUG_TESTS) then
-      ! An out-of-range index would write outside partree
-      if (part_idx < 1 .or. part_idx > size(cache_arrays%partree)) then
+      ! An out-of-range index would write outside parts
+      if (part_idx < 1 .or. part_idx > size(cache_arrays%parts)) then
          error stop 'convert_parts_recurse: part index out of range'
       end if
       if (part%n_items1 /= part%n_items2) then
@@ -288,14 +291,14 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item1_idx, item2_
       end if
    end if
 
-   cache_arrays%partree(part_idx)%n_children = part%n_children
+   cache_arrays%parts(part_idx)%n_children = part%n_children
 
    ! Atom segments start after the last used positions
-   cache_arrays%partree(part_idx)%items1_offset = item1_idx
-   cache_arrays%partree(part_idx)%n_items1 = part%n_items1
+   cache_arrays%parts(part_idx)%items1_offset = item1_idx
+   cache_arrays%parts(part_idx)%n_items1 = part%n_items1
 
-   cache_arrays%partree(part_idx)%items2_offset = item2_idx
-   cache_arrays%partree(part_idx)%n_items2 = part%n_items2
+   cache_arrays%parts(part_idx)%items2_offset = item2_idx
+   cache_arrays%parts(part_idx)%n_items2 = part%n_items2
 
    call convert_signature(part, cache_arrays, part_idx)
 
@@ -313,12 +316,12 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item1_idx, item2_
       item => item%next_item
    end do
 
-   allocate(cache_arrays%partree(part_idx)%child_indices(part%n_children))
+   allocate(cache_arrays%parts(part_idx)%child_indices(part%n_children))
    child_part => part%first_child_part
    n_children = 0
    do while (associated(child_part))
       n_children = n_children + 1
-      cache_arrays%partree(part_idx)%child_indices(n_children) = child_part%global_idx
+      cache_arrays%parts(part_idx)%child_indices(n_children) = child_part%global_idx
       child_part => child_part%next_sibling_part
    end do
 
@@ -360,12 +363,12 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
    chain_idx = chain%global_idx
 
    if (DEBUG_TESTS) then
-      ! An out-of-range index would write outside assignment_tree
-      if (chain_idx < 1 .or. chain_idx > size(cache_arrays%assignment_tree)) then
+      ! An out-of-range index would write outside nodes
+      if (chain_idx < 1 .or. chain_idx > size(cache_arrays%nodes)) then
          error stop 'convert_chains_recurse: node index out of range'
       end if
       if (chain_idx > 1) then
-         ! The searches index partree with the split part of every non-root
+         ! The searches index parts with the split part of every non-root
          ! node, and assign_pair_to_children puts the chosen pair in its
          ! first child and the other atoms in its second
          if (.not. associated(chain%split_part)) then
@@ -385,21 +388,21 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
       end if
    end if
 
-   cache_arrays%assignment_tree(chain_idx)%n_links = chain%n_links
-   cache_arrays%assignment_tree(chain_idx)%n_children = chain%n_children
+   cache_arrays%nodes(chain_idx)%n_links = chain%n_links
+   cache_arrays%nodes(chain_idx)%n_children = chain%n_children
 
    if (associated(chain%split_part)) then
-      cache_arrays%assignment_tree(chain_idx)%split_part_idx = chain%split_part%global_idx
+      cache_arrays%nodes(chain_idx)%split_part_idx = chain%split_part%global_idx
    else
-      cache_arrays%assignment_tree(chain_idx)%split_part_idx = 0
+      cache_arrays%nodes(chain_idx)%split_part_idx = 0
    end if
 
-   allocate(cache_arrays%assignment_tree(chain_idx)%child_indices(chain%n_children))
+   allocate(cache_arrays%nodes(chain_idx)%child_indices(chain%n_children))
    child_chain => chain%first_child_chain
    n_children = 0
    do while (associated(child_chain))
       n_children = n_children + 1
-      cache_arrays%assignment_tree(chain_idx)%child_indices(n_children) = child_chain%global_idx
+      cache_arrays%nodes(chain_idx)%child_indices(n_children) = child_chain%global_idx
       if (DEBUG_TESTS) then
          if (child_chain%global_idx <= chain_idx) then
             error stop 'convert_chains_recurse: child numbered before its parent'
@@ -409,14 +412,14 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, partref_idx, li
    end do
 
    ! Link segment starts after the last used position
-   cache_arrays%assignment_tree(chain_idx)%link_offset = link_idx
+   cache_arrays%nodes(chain_idx)%link_offset = link_idx
 
    link => chain%first_link
    do while (associated(link))
       link_idx = link_idx + 1
 
-      cache_arrays%chain(link_idx)%n_parts = link%n_parts
-      cache_arrays%chain(link_idx)%partref_offset = partref_idx
+      cache_arrays%links(link_idx)%n_parts = link%n_parts
+      cache_arrays%links(link_idx)%partref_offset = partref_idx
 
       partref => link%first_partref
       do while (associated(partref))
@@ -451,7 +454,7 @@ subroutine print_chain_tree_array(atomtypes, cache_arrays)
    ! depth is less than the number of nodes.
    logical(LK), dimension(:), allocatable :: is_last_child
 
-   allocate(is_last_child(size(cache_arrays%assignment_tree)))
+   allocate(is_last_child(size(cache_arrays%nodes)))
 
    write(stdout, '(A)') '*'
    call print_chain_recursive_array(atomtypes, cache_arrays, 1, 0, is_last_child)
@@ -478,11 +481,11 @@ recursive subroutine print_chain_recursive_array(atomtypes, cache_arrays, chain_
    integer(IK) :: child_idx, split_part_idx, first_atom_idx
    integer(IK) :: i, j
 
-   do i = 1, cache_arrays%assignment_tree(chain_idx)%n_children
-      child_idx = cache_arrays%assignment_tree(chain_idx)%child_indices(i)
+   do i = 1, cache_arrays%nodes(chain_idx)%n_children
+      child_idx = cache_arrays%nodes(chain_idx)%child_indices(i)
 
       ! Tree drawing prefix
-      is_last_child(depth + 1) = (i == cache_arrays%assignment_tree(chain_idx)%n_children)
+      is_last_child(depth + 1) = (i == cache_arrays%nodes(chain_idx)%n_children)
       do j = 1, depth
          if (is_last_child(j)) then
             write(stdout, '(A)', advance='no') "   "
@@ -498,11 +501,11 @@ recursive subroutine print_chain_recursive_array(atomtypes, cache_arrays, chain_
       end if
 
       ! Element and size of the split part
-      split_part_idx = cache_arrays%assignment_tree(child_idx)%split_part_idx
-      first_atom_idx = cache_arrays%atomidcs1(cache_arrays%partree(split_part_idx)%items1_offset+1)
+      split_part_idx = cache_arrays%nodes(child_idx)%split_part_idx
+      first_atom_idx = cache_arrays%atomidcs1(cache_arrays%parts(split_part_idx)%items1_offset+1)
       write(stdout, '(A,"*",I0)') &
          trim(atomic_symbols(atomtypes%parts(atomtypes%itemdir1(first_atom_idx))%elnum)), &
-         cache_arrays%partree(split_part_idx)%n_items1
+         cache_arrays%parts(split_part_idx)%n_items1
 
       call print_chain_recursive_array(atomtypes, cache_arrays, child_idx, depth + 1, is_last_child)
    end do
