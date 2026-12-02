@@ -55,11 +55,8 @@ type, public :: partition_part_t
    integer(IK) :: elnum
    integer(IK) :: n_items1
    integer(IK) :: n_items2
-   integer(IK) :: n_children
    integer(IK), dimension(:), allocatable :: items1
    integer(IK), dimension(:), allocatable :: items2
-   integer(IK), dimension(:), allocatable :: signature
-   integer(IK), dimension(:), allocatable :: children
 end type
 
 ! Flat partition; itemdir1/2 give the part of each atom

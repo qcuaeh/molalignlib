@@ -16,13 +16,12 @@
 
 module alignment_atoms
 use parameters
+use common_types
 use random
 use chemdata
 use permutation
 use euclidean
 use assignment_atoms
-use linked_list_types
-use refinement
 use pruning_atoms
 use registry
 use flags

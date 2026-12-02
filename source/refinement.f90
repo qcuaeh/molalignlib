@@ -25,23 +25,18 @@ module refinement
 ! level and holds the vertex directory (itemdir) of the atoms placed at
 ! that level. Assignment tree nodes are chains too: their links list the
 ! parts refined at each level after the individualization of their split
-! part, so the search can replay the refinement.
+! part, so the search can replay the refinement; they need no vertex
+! directory, because the searches keep their own (indexed_list_types).
 use parameters
 use common_types
-use random
-use chemdata
 use adjacency
-use molecule
 use linked_list_types
 use indexed_list_types
-use flags
 use error_codes
 implicit none
 private
-public refine_hna_part
 public refine_hna_partition
-public build_schna_chain
-public build_assignment_tree
+public build_cache_arrays
 public delete_hna_chain
 
 contains
@@ -71,18 +66,6 @@ function hna_signature(adjc, itemdir) result(signature)
    signature = codes(:n_codes)
 end function
 
-subroutine set_part_signature(part, signature)
-! Replace the signature of part (new_bare_part gives it an empty one) by a
-! copy of signature, using explicit bounds and assignment instead of
-! ALLOCATE(..., SOURCE=) without an array specification.
-   type(partition_node_t), pointer, intent(inout) :: part
-   integer(IK), dimension(:), intent(in) :: signature
-
-   if (associated(part%signature)) deallocate (part%signature)
-   allocate (part%signature(size(signature)))
-   part%signature = signature
-end subroutine
-
 subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
 ! Subdivide the leaf part `part` by signature (Pseudocode S1): one child per
 ! distinct signature, added to link, and every atom placed in its child and
@@ -97,6 +80,14 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
    type(partition_node_t), pointer :: child_part
    integer(IK), dimension(:), allocatable :: signature
 
+   if (DEBUG_TESTS) then
+      ! Existing children would be matched by signature and receive atoms
+      ! a second time
+      if (part%n_children /= 0) then
+         error stop 'refine_hna_part: part is not a leaf'
+      end if
+   end if
+
    ! Atoms of molecule 1
    item => part%first_item1
    do while (associated(item))
@@ -104,7 +95,7 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
       child_part => find_child_part(part, signature)
       if (.not. associated(child_part)) then
          child_part => new_child_part(part)
-         call set_part_signature(child_part, signature)
+         child_part%signature = signature
          call link_part(link, child_part)
       end if
       call add_new_item1(child_part, item%idx)
@@ -119,7 +110,7 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
       child_part => find_child_part(part, signature)
       if (.not. associated(child_part)) then
          child_part => new_child_part(part)
-         call set_part_signature(child_part, signature)
+         child_part%signature = signature
          call link_part(link, child_part)
       end if
       call add_new_item2(child_part, item%idx)
@@ -185,208 +176,14 @@ subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, err
 end subroutine
 
 subroutine delete_hna_chain(hna_chain, hna_tree)
-! Free what build_schna_chain returns: the chain first (its links refer
-! to the parts), then the part tree. Either may be unassociated.
+! Free what chain_from_partition or build_schna_chain returns: the chain
+! first (its links refer to the parts), then the part tree. Both are always
+! associated, also when build_schna_chain fails.
    type(chaintree_node_t), pointer, intent(inout) :: hna_chain
    type(partition_node_t), pointer, intent(inout) :: hna_tree
 
    call delete_chain_tree(hna_chain)
-   if (associated(hna_tree)) call delete_part_tree(hna_tree)
-   hna_tree => null()
-end subroutine
-
-subroutine update_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
-! Linked-list counterpart of assignment_conformer::update_hna_part:
-! redistribute the atoms of part among its existing children by signature,
-! overwriting their item nodes instead of allocating new ones
-   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(part_nodeptr_t), dimension(:), intent(in) :: itemdir1, itemdir2
-   type(partition_node_t), pointer, intent(inout) :: part
-   type(chain_node_t), pointer, intent(inout) :: link
-   ! Local variables
-   type(item_node_t), pointer :: item
-   integer(IK), dimension(:), allocatable :: signature
-   type(partition_node_t), pointer :: child_part
-
-   ! last_item is used as the write cursor of each child
-   child_part => part%first_child_part
-   do while (associated(child_part))
-      child_part%last_item1 => null()
-      child_part%last_item2 => null()
-      child_part => child_part%next_sibling_part
-   end do
-
-   ! Atoms of molecule 1
-   item => part%first_item1
-   do while (associated(item))
-      signature = hna_signature(adjcs1(item%idx), itemdir1)
-      child_part => find_child_part(part, signature)
-      if (DEBUG_TESTS) then
-         if (.not. associated(child_part)) then
-            call print_part_signature(signature)
-            error stop 'Child part not found'
-         end if
-      end if
-      if (.not. associated(child_part%last_item1)) then
-         child_part%last_item1 => child_part%first_item1
-      else
-         child_part%last_item1 => child_part%last_item1%next_item
-      end if
-      child_part%last_item1%idx = item%idx
-      link%itemdir1(item%idx)%ptr => child_part
-      item => item%next_item
-   end do
-
-   ! Atoms of molecule 2
-   item => part%first_item2
-   do while (associated(item))
-      signature = hna_signature(adjcs2(item%idx), itemdir2)
-      child_part => find_child_part(part, signature)
-      if (DEBUG_TESTS) then
-         if (.not. associated(child_part)) then
-            call print_part_signature(signature)
-            error stop 'Child part not found'
-         end if
-      end if
-      if (.not. associated(child_part%last_item2)) then
-         child_part%last_item2 => child_part%first_item2
-      else
-         child_part%last_item2 => child_part%last_item2%next_item
-      end if
-      child_part%last_item2%idx = item%idx
-      link%itemdir2(item%idx)%ptr => child_part
-      item => item%next_item
-   end do
-end subroutine
-
-subroutine update_hna_partition(adjcs1, adjcs2, link)
-! Redistribute the atoms of all parts of link into the next link
-   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chain_node_t), pointer, intent(inout) :: link
-   ! Local variables
-   type(partref_node_t), pointer :: partref
-
-   partref => link%first_partref
-   do while (associated(partref))
-      call update_hna_part(adjcs1, adjcs2, link%itemdir1, link%itemdir2, partref%part, &
-            link%next_link)
-      partref => partref%nextref
-   end do
-end subroutine
-
-subroutine assign_branch_atoms(adjcs1, adjcs2, branch)
-! Individualize a random pair of the split part of branch and replay the
-! refinement recorded in its links
-   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: branch
-   ! Local variables
-   type(chain_node_t), pointer :: link
-   integer(IK) :: link_idx, rand_idx1, rand_idx2
-
-   rand_idx1 = random_uniform_integer(1, branch%split_part%n_items1)
-   rand_idx2 = random_uniform_integer(1, branch%split_part%n_items2)
-   call split_part_indexed(branch%split_part, branch%first_link, rand_idx1, rand_idx2)
-
-   link_idx = 1
-   link => branch%first_link
-   do while (associated(link))
-      call update_hna_partition(adjcs1, adjcs2, link)
-      link_idx = link_idx + 1
-      link => link%next_link
-   end do
-end subroutine
-
-subroutine split_part_indexed(part, link, index1, index2)
-! Linked-list counterpart of assignment_conformer::assign_pair_to_children:
-! the atoms at positions index1 and index2 of part go to its first child
-! and the rest to its second child, overwriting their item nodes
-   type(partition_node_t), pointer, intent(inout) :: part
-   type(chain_node_t), pointer, intent(inout) :: link
-   integer(IK), intent(in) :: index1, index2
-   ! Local variables
-   type(partition_node_t), pointer :: child_part1, child_part2
-   type(item_node_t), pointer :: item1, item2
-   integer(IK) :: current_index
-
-   child_part1 => part%first_child_part
-   child_part2 => part%first_child_part%next_sibling_part
-
-   ! Chosen atom of molecule 1 to the first child
-   item1 => part%first_item1
-   current_index = 1
-   do while (current_index < index1)
-      item1 => item1%next_item
-      current_index = current_index + 1
-   end do
-   child_part1%first_item1%idx = item1%idx
-   link%itemdir1(item1%idx)%ptr => child_part1
-
-   ! Chosen atom of molecule 2 to the first child
-   item2 => part%first_item2
-   current_index = 1
-   do while (current_index < index2)
-      item2 => item2%next_item
-      current_index = current_index + 1
-   end do
-   child_part1%first_item2%idx = item2%idx
-   link%itemdir2(item2%idx)%ptr => child_part1
-
-   ! Remaining atoms of molecule 1 to the second child
-   item1 => part%first_item1
-   current_index = 1
-   child_part2%last_item1 => null()
-
-   do while (associated(item1))
-      if (current_index /= index1) then
-         if (.not. associated(child_part2%last_item1)) then
-            child_part2%last_item1 => child_part2%first_item1
-         else
-            child_part2%last_item1 => child_part2%last_item1%next_item
-         end if
-         child_part2%last_item1%idx = item1%idx
-         link%itemdir1(item1%idx)%ptr => child_part2
-      end if
-
-      item1 => item1%next_item
-      current_index = current_index + 1
-   end do
-
-   ! Remaining atoms of molecule 2 to the second child
-   item2 => part%first_item2
-   current_index = 1
-   child_part2%last_item2 => null()
-
-   do while (associated(item2))
-      if (current_index /= index2) then
-         if (.not. associated(child_part2%last_item2)) then
-            child_part2%last_item2 => child_part2%first_item2
-         else
-            child_part2%last_item2 => child_part2%last_item2%next_item
-         end if
-         child_part2%last_item2%idx = item2%idx
-         link%itemdir2(item2%idx)%ptr => child_part2
-      end if
-
-      item2 => item2%next_item
-      current_index = current_index + 1
-   end do
-end subroutine
-
-recursive subroutine distribute_items(adjcs1, adjcs2, branch)
-! Assign a random pair at every node of the assignment tree, depth first.
-! Not used by the searches, which work on the array representation.
-   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: branch
-   type(chaintree_node_t), pointer :: child_branch
-   type(partition_node_t), pointer :: child_part
-
-   child_branch => branch%first_child_chain
-   do while (associated(child_branch))
-      child_part => child_branch%split_part%first_child_part
-      call assign_branch_atoms(adjcs1, adjcs2, child_branch)
-      call distribute_items(adjcs1, adjcs2, child_branch)
-      child_branch => child_branch%next_sibling_chain
-   end do
+   call delete_part_tree(hna_tree)
 end subroutine
 
 function would_part_split(adjcs1, adjcs2, itemdir1, itemdir2, part) result(would_split)
@@ -403,15 +200,16 @@ function would_part_split(adjcs1, adjcs2, itemdir1, itemdir2, part) result(would
    item1 => part%first_item1
    item2 => part%first_item2
 
-   ! Reference signature from the first atom
+   ! Reference signature from the first atom. Parts are never empty, but
+   ! before the evenness check a part can hold atoms of molecule 2 only:
+   ! non-isomorphic graphs can pass the self-consistent check and become
+   ! uneven after an individualization.
    if (associated(item1)) then
       reference = hna_signature(adjcs1(item1%idx), itemdir1)
       item1 => item1%next_item
-   else if (associated(item2)) then
+   else
       reference = hna_signature(adjcs2(item2%idx), itemdir2)
       item2 => item2%next_item
-   else
-      return  ! No items to process
    end if
 
    ! Compare the remaining atoms of both molecules
@@ -448,15 +246,13 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    type(chain_node_t), pointer, intent(inout) :: branch_parts
    integer(IK), intent(out) :: n_splits
    ! Local variables
-   type(chain_node_t), pointer :: level_link, next_level_link, branch_link
+   type(chain_node_t), pointer :: level_link, next_level_link
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: child_part
    logical(LK), dimension(:), allocatable :: will_split
-   logical(LK) :: any_splits
    integer(IK) :: i
 
    n_splits = 0
-   any_splits = .FALSE.
 
    level_link => hna_chain%last_link
    allocate(will_split(level_link%n_parts))
@@ -466,36 +262,33 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    do i = 1, level_link%n_parts
       will_split(i) = would_part_split(adjcs1, adjcs2, level_link%itemdir1, level_link%itemdir2, &
             partref%part)
-      if (will_split(i)) any_splits = .TRUE.
       partref => partref%nextref
    end do
 
    ! New links are only created when some part splits
-   if (any_splits) then
-      next_level_link => new_chain_link(hna_chain)
+   if (.not. any(will_split)) return
 
-      partref => level_link%first_partref
-      do i = 1, level_link%n_parts
-         if (will_split(i)) then
-            call refine_hna_part(adjcs1, adjcs2, level_link%itemdir1, level_link%itemdir2, &
-                  partref%part, next_level_link)
-            call link_part(branch%last_link, partref%part)
-            child_part => partref%part%first_child_part
-            do while (associated(child_part))
-               call add_branch_part(branch_parts, child_part)
-               child_part => child_part%next_sibling_part
-            end do
-            n_splits = n_splits + 1
-         else
-            call link_part(next_level_link, partref%part)
-         end if
+   next_level_link => new_chain_link(hna_chain)
 
-         partref => partref%nextref
-      end do
-      branch_link => new_chain_link(branch)
-   end if
+   partref => level_link%first_partref
+   do i = 1, level_link%n_parts
+      if (will_split(i)) then
+         call refine_hna_part(adjcs1, adjcs2, level_link%itemdir1, level_link%itemdir2, &
+               partref%part, next_level_link)
+         call link_part(branch%last_link, partref%part)
+         child_part => partref%part%first_child_part
+         do while (associated(child_part))
+            call add_branch_part(branch_parts, child_part)
+            child_part => child_part%next_sibling_part
+         end do
+         n_splits = n_splits + 1
+      else
+         call link_part(next_level_link, partref%part)
+      end if
 
-   deallocate(will_split)
+      partref => partref%nextref
+   end do
+   call add_link(branch)
 end subroutine
 
 subroutine split_part_first(part, link)
@@ -507,6 +300,18 @@ subroutine split_part_first(part, link)
    ! Local variables
    type(partition_node_t), pointer :: child_part
    type(item_node_t), pointer :: item1, item2
+
+   if (DEBUG_TESTS) then
+      ! The searches expect exactly two children, the pair and the rest
+      if (part%n_children /= 0) then
+         error stop 'split_part_first: part is not a leaf'
+      end if
+      ! The rest is copied in pairs: extra atoms of molecule 2 would be
+      ! dropped, and a single pair would leave an empty second child
+      if (part%n_items1 /= part%n_items2 .or. part%n_items1 < 2) then
+         error stop 'split_part_first: part is uneven or has a single pair'
+      end if
+   end if
 
    ! Individualized pair
    child_part => new_child_part(part)
@@ -551,7 +356,6 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: next_part_to_split
    type(chain_node_t), pointer :: level_link, next_level_link
-   type(chain_node_t), pointer :: first_branch_link
    type(partition_node_t), pointer :: child_part
    integer(IK) :: n_splits
 
@@ -562,7 +366,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 
    ! New assignment tree node for this split part
    branch => new_child_chain(branch, part_to_split)
-   first_branch_link => new_chain_link(branch)
+   call add_link(branch)
 
    ! Carry the other parts over to the new level
    partref => level_link%first_partref
@@ -647,6 +451,28 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
    end do
 end subroutine
 
+subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
+! Self-consistent HNA partition (build_schna_chain) and assignment tree
+! (build_assignment_tree) of both molecules, in the array form used by the
+! searches (assignment_conformer). The linked lists are only used while
+! building and are freed before returning, on success and on error. Fails
+! with MOLALIGN_ERROR_NOT_CONFORMERS when the bond graphs are found not to
+! be isomorphic.
+   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
+   type(partition_t), intent(in) :: atomtypes
+   type(array_trees_t), intent(out) :: cache_arrays
+   integer(IK), intent(out) :: error_code
+   ! Local variables
+   type(chaintree_node_t), pointer :: hna_chain
+   type(partition_node_t), pointer :: hna_tree
+
+   call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
+   if (error_code == MOLALIGN_SUCCESS) then
+      call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_link, cache_arrays, error_code)
+   end if
+   call delete_hna_chain(hna_chain, hna_tree)
+end subroutine
+
 subroutine build_assignment_tree( adjcs1, adjcs2, hna_link, cache_arrays, error_code)
 ! Build the assignment tree from the self-consistent HNA partition hna_link
 ! (Pseudocode S2) and store it, together with the partition tree and the
@@ -688,9 +514,7 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_link, cache_arrays, error_
 
    if (error_code == MOLALIGN_SUCCESS) then
       ! Array representation for the searches
-      call cache_partition_tree( partition_tree, cache_arrays)
-      call cache_assignment_tree( assignment_tree, cache_arrays)
-      call cache_adjacency_lists( adjcs1, adjcs2, cache_arrays)
+      call cache_trees( partition_tree, assignment_tree, adjcs1, adjcs2, cache_arrays)
    end if
 
    ! The searches only use cache_arrays: free the linked lists, on success

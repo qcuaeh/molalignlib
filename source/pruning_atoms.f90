@@ -20,7 +20,6 @@ use parameters
 use common_types
 use sorting
 use molecule
-use linked_list_types
 use flags
 implicit none
 
@@ -36,7 +35,6 @@ abstract interface
       use parameters
       use common_types
       use molecule
-      use linked_list_types
       type(partition_t), intent(in) :: atomtypes
       real(RK), dimension(:,:), intent(in) :: coords1, coords2
       type(bool_matrix), dimension(:), allocatable, intent(out) :: prunes

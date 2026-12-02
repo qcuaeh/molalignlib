@@ -167,12 +167,9 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
       atomtypes%parts(i)%elnum = atomtypetable%items(i)%elnum
       atomtypes%parts(i)%n_items1 = part_count1(i)
       atomtypes%parts(i)%n_items2 = part_count2(i)
-      atomtypes%parts(i)%n_children = 0
 
       allocate(atomtypes%parts(i)%items1(part_count1(i)))
       allocate(atomtypes%parts(i)%items2(part_count2(i)))
-      allocate(atomtypes%parts(i)%signature(0))
-      allocate(atomtypes%parts(i)%children(0))
    end do
 
    ! Atoms of every part

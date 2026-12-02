@@ -23,8 +23,10 @@ implicit none
 !   subset(1:subset_size) lists the assigned atoms of molecule 1, in the
 !   order they were added; mapping(i1) is the partner of i1 in molecule 2.
 !   Only mapping(subset(1:subset_size)) is defined. Other entries are
-!   stale or uninitialised and must never be read; to export a permutation,
-!   scatter the defined entries into a zeroed array.
+!   stale or uninitialised and must never be read. A complete submap
+!   (subset_size == n_atoms) has every entry defined, because no atom is in
+!   subset twice, so mapping itself is the permutation; a partial one is
+!   exported by scattering the defined entries into a zeroed array.
 ! Both arrays have fixed capacity n_atoms. Pairs are only ever appended and
 ! an atom is never re-added, so a submap can be rolled back to an earlier
 ! state by restoring subset_size, and copied cheaply with submap_merge
