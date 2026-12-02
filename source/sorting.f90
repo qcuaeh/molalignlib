@@ -22,6 +22,8 @@ implicit none
 private
 public quicksort
 public sort_pairs
+public insertion_sort
+public is_sorted
 
 interface quicksort
    module procedure int_quicksort
@@ -31,6 +33,32 @@ interface quicksort
 end interface
 
 contains
+
+subroutine insertion_sort(x)
+! Sort a short integer array in increasing order. For a handful of entries,
+! such as HNA signatures (at most MAX_COORDNUM), insertion sort needs fewer
+! operations than quicksort and no recursion.
+   integer(IK), intent(inout) :: x(:)
+   integer(IK) :: i, j, xi
+
+   do i = 2, size(x)
+      xi = x(i)
+      j = i - 1
+      do while (j >= 1)
+         if (x(j) <= xi) exit
+         x(j + 1) = x(j)
+         j = j - 1
+      end do
+      x(j + 1) = xi
+   end do
+end subroutine
+
+logical(LK) function is_sorted(x)
+! Whether x is in increasing order (true for fewer than two entries)
+   integer(IK), intent(in) :: x(:)
+
+   is_sorted = all(x(2:) >= x(:size(x) - 1))
+end function
 
 subroutine int_quicksort_all(x)
    integer(IK), intent(inout) :: x(:)

@@ -36,6 +36,7 @@ module indexed_list_types
 use, intrinsic :: iso_fortran_env, only: int64, real64
 use parameters
 use common_types
+use sorting
 use linked_list_types
 use chemdata
 use adjacency
@@ -51,11 +52,9 @@ type, public :: part_item_t
    ! Atoms of the part, at the same positions for both molecules:
    ! atomidcs1(items_offset+1 : items_offset+n_items) and atomidcs2(same)
    integer(IK) :: items_offset, n_items
-   ! Signature as distinct values with their frequencies
-   integer(IK) :: signature_values(MAX_COORDNUM)
-   integer(IK) :: signature_frequencies(MAX_COORDNUM)
-   integer(IK) :: signature_unique_count  ! number of distinct values
-   integer(IK) :: signature_size          ! sum of frequencies
+   ! Signature, sorted (see refinement::hna_signature): signature(:signature_size)
+   integer(IK) :: signature(MAX_COORDNUM)
+   integer(IK) :: signature_size
 end type
 
 ! Link: one refinement level of an assignment tree node
@@ -234,42 +233,6 @@ subroutine check_children_cover(cache_arrays, atomidcs)
    end do
 end subroutine
 
-subroutine convert_signature(part, cache_arrays, part_idx)
-! Store the signature of part as distinct values with their frequencies.
-! Entries past signature_unique_count are left undefined: they are never
-! read.
-   type(partition_node_t), pointer, intent(in) :: part
-   type(array_trees_t), intent(inout) :: cache_arrays
-   integer(IK), intent(in) :: part_idx
-   integer(IK) :: i, j, n_unique
-   logical(LK) :: found
-
-   ! Edge codes (see adjacency::edge_code) of the neighbors with a part
-   cache_arrays%parts(part_idx)%signature_size = size(part%signature)
-
-   n_unique = 0
-   do i = 1, size(part%signature)
-      found = .FALSE.
-
-      do j = 1, n_unique
-         if (cache_arrays%parts(part_idx)%signature_values(j) == part%signature(i)) then
-            cache_arrays%parts(part_idx)%signature_frequencies(j) = &
-               cache_arrays%parts(part_idx)%signature_frequencies(j) + 1
-            found = .TRUE.
-            exit
-         end if
-      end do
-
-      if (.not. found) then
-         n_unique = n_unique + 1
-         cache_arrays%parts(part_idx)%signature_values(n_unique) = part%signature(i)
-         cache_arrays%parts(part_idx)%signature_frequencies(n_unique) = 1
-      end if
-   end do
-
-   cache_arrays%parts(part_idx)%signature_unique_count = n_unique
-end subroutine
-
 recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
 ! Store part and its subtree at their global indices. item_idx is the last
 ! used position of atomidcs1 and atomidcs2, which advance together because
@@ -295,6 +258,10 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
       if (part%n_items1 == 1 .and. part%n_children /= 0) then
          error stop 'convert_parts_recurse: a single pair was subdivided'
       end if
+      ! The searches compare signatures element by element
+      if (.not. is_sorted(part%signature)) then
+         error stop 'convert_parts_recurse: signature is not sorted'
+      end if
    end if
 
    cache_arrays%parts(part_idx)%n_children = part%n_children
@@ -308,7 +275,9 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
    cache_arrays%parts(part_idx)%items_offset = item_idx
    cache_arrays%parts(part_idx)%n_items = part%n_items1
 
-   call convert_signature(part, cache_arrays, part_idx)
+   ! Entries past signature_size are never read
+   cache_arrays%parts(part_idx)%signature_size = size(part%signature)
+   cache_arrays%parts(part_idx)%signature(:size(part%signature)) = part%signature
 
    i = item_idx
    item => part%first_item1

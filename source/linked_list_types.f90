@@ -30,6 +30,7 @@ module linked_list_types
 ! argument needs no check: it stops the program at its first use.
 use parameters
 use common_types
+use sorting
 implicit none
 private
 public isdescendant
@@ -118,7 +119,8 @@ type, public :: partition_node_t
    type(partition_node_t), pointer :: last_child_part => null()
    type(partition_node_t), pointer :: next_sibling_part => null()
    ! Bond-typed signature: one edge_code(part global_idx, bond type)
-   ! per neighbor with a known part, compared as a multiset. Empty for
+   ! per neighbor with a known part, sorted (see
+   ! refinement::hna_signature) and compared as a multiset. Empty for
    ! the parts not created by refinement.
    integer(IK), dimension(:), allocatable :: signature
 end type
@@ -136,31 +138,25 @@ end interface
 contains
 
 function signature_equivalence(signature1, signature2) result(equiv)
-! Multiset equality of two integer-encoded signatures
+! Multiset equality of two signatures. Signatures are sorted
+! (refinement::hna_signature), so it is plain array equality.
    integer(IK), dimension(:), intent(in) :: signature1, signature2
    logical(LK) :: equiv
-   integer(IK) :: matches1, matches2
-   integer(IK) :: i, j
+
+   if (DEBUG_TESTS) then
+      ! An unsorted signature would differ from an equal multiset, and the
+      ! part being refined would silently get two children for one signature
+      if (.not. (is_sorted(signature1) .and. is_sorted(signature2))) then
+         error stop 'signature_equivalence: signature is not sorted'
+      end if
+   end if
 
    if (size(signature1) /= size(signature2)) then
       equiv = .FALSE.
       return
    end if
 
-   do i = 1, size(signature1)
-      matches1 = 0
-      matches2 = 0
-      do j = 1, size(signature1)
-         if (signature1(i) == signature2(j)) matches1 = matches1 + 1
-         if (signature1(i) == signature1(j)) matches2 = matches2 + 1
-      end do
-      if (matches1 /= matches2) then
-         equiv = .FALSE.
-         return
-      end if
-   end do
-
-   equiv = .TRUE.
+   equiv = all(signature1 == signature2)
 end function
 
 logical(LK) function isdescendant(part, top_part)

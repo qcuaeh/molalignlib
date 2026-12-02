@@ -29,6 +29,7 @@ module refinement
 ! directory, because the searches keep their own (indexed_list_types).
 use parameters
 use common_types
+use sorting
 use adjacency
 use linked_list_types
 use indexed_list_types
@@ -43,8 +44,10 @@ contains
 
 function hna_signature(adjc, itemdir) result(signature)
 ! Signature of an atom (SIG in the paper): one edge_code per neighbor with a
-! part in itemdir, combining the part index and the bond type, compared as
-! a multiset. Neighbors without a part in itemdir are left out, as in
+! part in itemdir, combining the part index and the bond type. Signatures
+! are compared as multisets; they are returned sorted so that equal
+! multisets are equal arrays (see linked_list_types::signature_equivalence).
+! Neighbors without a part in itemdir are left out, as in
 ! assignment_conformer::update_hna_part.
    type(adjc_t), intent(in) :: adjc
    type(part_nodeptr_t), dimension(:), intent(in) :: itemdir
@@ -63,6 +66,7 @@ function hna_signature(adjc, itemdir) result(signature)
       end if
    end do
 
+   call insertion_sort(codes(:n_codes))
    signature = codes(:n_codes)
 end function
 

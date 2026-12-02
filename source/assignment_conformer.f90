@@ -39,6 +39,7 @@ use random
 use common_types
 use permutation
 use euclidean
+use sorting
 use indexed_list_types
 use registry
 implicit none
@@ -51,38 +52,20 @@ public assign_atoms_local_pruned
 contains
 
 function signature_equivalence_array(cache_arrays, part_idx, signature_size, signature) result(equiv)
-! Multiset equality between signature and the cached signature of part
-! part_idx, stored as its distinct values with their frequencies
+! Multiset equality between signature(:signature_size) and the cached
+! signature of part part_idx. Both are sorted, so they are compared element
+! by element, stopping at the first difference.
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), intent(in) :: part_idx
    integer(IK), intent(in) :: signature_size, signature(:)
    logical(LK) :: equiv
-   integer(IK) :: signature_frequencies, i, j
+   integer(IK) :: i
 
-   if (signature_size /= cache_arrays%parts(part_idx)%signature_size) then
-      equiv = .FALSE.
-      return
-   end if
+   equiv = .FALSE.
+   if (signature_size /= cache_arrays%parts(part_idx)%signature_size) return
 
-   ! Single-entry signatures (the most common case) are compared directly
-   if (cache_arrays%parts(part_idx)%signature_size == 1) then
-      equiv = (signature(1) == cache_arrays%parts(part_idx)%signature_values(1))
-      return
-   end if
-
-   ! Same size and same frequency of every cached value
-   do i = 1, cache_arrays%parts(part_idx)%signature_unique_count
-      signature_frequencies = 0
-      do j = 1, signature_size
-         if (signature(j) == cache_arrays%parts(part_idx)%signature_values(i)) then
-            signature_frequencies = signature_frequencies + 1
-         end if
-      end do
-
-      if (signature_frequencies /= cache_arrays%parts(part_idx)%signature_frequencies(i)) then
-         equiv = .FALSE.
-         return
-      end if
+   do i = 1, signature_size
+      if (signature(i) /= cache_arrays%parts(part_idx)%signature(i)) return
    end do
 
    equiv = .TRUE.
@@ -204,6 +187,7 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
                                       + cache_arrays%adjcs1(item_idx)%bondtype(j)
          end if
       end do
+      call insertion_sort(signature(:signature_size))
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
@@ -237,6 +221,7 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
                                       + cache_arrays%adjcs2(item_idx)%bondtype(j)
          end if
       end do
+      call insertion_sort(signature(:signature_size))
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
