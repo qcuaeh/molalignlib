@@ -20,16 +20,16 @@ module assignment_conformer
 ! self-consistent HNA partition (see refinement::build_cache_arrays and
 ! J. Chem. Theory Comput., doi:10.1021/acs.jctc.6c00545).
 !
-! Each assignment tree node (a chain in the linked form) is a branch point
-! that owns a split part: a leaf of the HNA partition holding several
-! topologically equivalent atom pairs. Assigning one pair of the split part
-! (individualization) and replaying the refinement recorded in the links of
-! the node fixes the pairs of every part that becomes a singleton. The
-! children of a node are independent subproblems, so their optimal
-! assignments are found separately and combined, which evaluates the sum of
-! the branch possibilities instead of their product. Since the atoms of a
-! part are equivalent, the exact searches always pair the first atom of
-! molecule 1 in the split part and only vary its partner in molecule 2.
+! Each assignment tree node is a branch point that owns a split part: a leaf
+! of the HNA partition holding several topologically equivalent atom pairs.
+! Assigning one pair of the split part (individualization) and replaying the
+! refinement recorded in the links of the node fixes the pairs of every part
+! that becomes a singleton. The children of a node are independent
+! subproblems, so their optimal assignments are found separately and
+! combined, which evaluates the sum of the branch possibilities instead of
+! their product. Since the atoms of a part are equivalent, the exact
+! searches always pair the first atom of molecule 1 in the split part and
+! only vary its partner in molecule 2.
 !
 ! All procedures work on the array representation of the trees
 ! (array_trees_t). The per-link vertex directories (itemdir1/2_entries) are

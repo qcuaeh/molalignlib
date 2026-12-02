@@ -44,7 +44,7 @@ use adjacency
 implicit none
 private
 public cache_trees
-public print_chain_tree_array
+public print_assignment_tree_array
 
 ! Part of the HNA partition tree
 type, public :: part_item_t
@@ -78,10 +78,10 @@ type, public :: node_item_t
 end type
 
 ! Partition tree, assignment tree and adjacency lists in array form. parts
-! are the parts of the partition tree, nodes the assignment tree nodes
-! (chains in the linked form) and links their refinement levels. Parts keep
-! the indices they got when created (global_idx); nodes are numbered in
-! preorder and links in the order of their nodes.
+! are the parts of the partition tree, nodes the assignment tree nodes and
+! links their refinement levels. Parts keep the indices they got when
+! created (global_idx); nodes are numbered in preorder and links in the
+! order of their nodes.
 type, public :: array_trees_t
    ! Atoms of all parts, in contiguous segments per part (see part_item_t)
    integer(IK), allocatable :: atomidcs1(:)
@@ -115,7 +115,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
 ! with a copy of the adjacency lists, and compute the combination
 ! statistics of the assignment tree. The vertex directories start empty.
    type(partition_node_t), pointer, intent(in) :: partition_tree
-   type(chaintree_node_t), pointer, intent(in) :: assignment_tree
+   type(assignment_node_t), pointer, intent(in) :: assignment_tree
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK) :: n_items1, n_items2, n_nodes, n_links, n_partrefs
@@ -153,7 +153,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    n_nodes = 0
    n_links = 0
    n_partrefs = 0
-   call count_chain_tree(assignment_tree, n_nodes, n_links, n_partrefs)
+   call count_assignment_tree(assignment_tree, n_nodes, n_links, n_partrefs)
    allocate(cache_arrays%links(n_links))
    allocate(cache_arrays%nodes(n_nodes))
    allocate(cache_arrays%partref_entries(n_partrefs))
@@ -166,7 +166,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    node_idx = 0
    partref_idx = 0
    link_idx = 0
-   call convert_chains_recurse(assignment_tree, cache_arrays, node_idx, partref_idx, link_idx, &
+   call convert_nodes_recurse(assignment_tree, cache_arrays, node_idx, partref_idx, link_idx, &
          cache_arrays%partial_combinations, cache_arrays%total_combinations)
 
    if (DEBUG_TESTS) then
@@ -191,27 +191,27 @@ recursive subroutine count_part_items(part, n_items1, n_items2)
    end do
 end subroutine
 
-recursive subroutine count_chain_tree(chain, n_nodes, n_links, n_partrefs)
-! Add the nodes, links and part references of the subtree of chain to
+recursive subroutine count_assignment_tree(node, n_nodes, n_links, n_partrefs)
+! Add the nodes, links and part references of the subtree of node to
 ! n_nodes, n_links and n_partrefs
-   type(chaintree_node_t), pointer, intent(in) :: chain
+   type(assignment_node_t), pointer, intent(in) :: node
    integer(IK), intent(inout) :: n_nodes, n_links, n_partrefs
-   type(chaintree_node_t), pointer :: child_chain
-   type(chain_node_t), pointer :: link
+   type(assignment_node_t), pointer :: child_node
+   type(node_link_t), pointer :: link
 
    n_nodes = n_nodes + 1
-   n_links = n_links + chain%n_links
+   n_links = n_links + node%n_links
 
-   link => chain%first_link
+   link => node%first_link
    do while (associated(link))
-      n_partrefs = n_partrefs + link%n_parts
+      n_partrefs = n_partrefs + link%parts%n_parts
       link => link%next_link
    end do
 
-   child_chain => chain%first_child_chain
-   do while (associated(child_chain))
-      call count_chain_tree(child_chain, n_nodes, n_links, n_partrefs)
-      child_chain => child_chain%next_sibling_chain
+   child_node => node%first_child
+   do while (associated(child_node))
+      call count_assignment_tree(child_node, n_nodes, n_links, n_partrefs)
+      child_node => child_node%next_sibling
    end do
 end subroutine
 
@@ -364,9 +364,9 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
    end do
 end subroutine
 
-recursive subroutine convert_chains_recurse(chain, cache_arrays, node_idx, partref_idx, link_idx, &
+recursive subroutine convert_nodes_recurse(node, cache_arrays, node_idx, partref_idx, link_idx, &
                                             partial_combinations, total_combinations)
-! Store the node chain and its subtree, numbering the nodes in preorder, and
+! Store node and its subtree, numbering the nodes in preorder, and
 ! return the combination statistics of the subtree: total_combinations is
 ! the number of complete assignments (product over the children of the
 ! pair choices times their own totals) and partial_combinations the number
@@ -375,19 +375,19 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, node_idx, partr
 ! nodes, partref_entries and links. In preorder a node comes before its
 ! descendants, which the global search relies on, and the links of a node
 ! come before those of its descendants.
-   type(chaintree_node_t), pointer, intent(in) :: chain
+   type(assignment_node_t), pointer, intent(in) :: node
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(inout) :: node_idx, partref_idx, link_idx
    real(RK), intent(out) :: partial_combinations, total_combinations
-   type(chaintree_node_t), pointer :: child_chain
-   type(chain_node_t), pointer :: link
+   type(assignment_node_t), pointer :: child_node
+   type(node_link_t), pointer :: link
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: split_part
-   integer(IK) :: chain_idx, n_children
+   integer(IK) :: this_idx, n_children
    real(RK) :: child_combinations, child_product
    integer(IK) :: n_items2
 
-   if (chain%n_children == 0) then
+   if (node%n_children == 0) then
       partial_combinations = 1
       total_combinations = 1
    else
@@ -396,49 +396,49 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, node_idx, partr
    end if
 
    node_idx = node_idx + 1
-   chain_idx = node_idx
+   this_idx = node_idx
 
    if (DEBUG_TESTS) then
-      if (chain_idx > 1) then
+      if (this_idx > 1) then
          ! The searches index parts with the split part of every non-root
          ! node, and assign_pair_to_children puts the chosen pair in its
          ! first child and the other atoms in its second
-         if (.not. associated(chain%split_part)) then
-            error stop 'convert_chains_recurse: node without a split part'
+         if (.not. associated(node%split_part)) then
+            error stop 'convert_nodes_recurse: node without a split part'
          end if
-         split_part => chain%split_part
+         split_part => node%split_part
          if (split_part%n_items1 < 2) then
-            error stop 'convert_chains_recurse: split part with a single pair'
+            error stop 'convert_nodes_recurse: split part with a single pair'
          end if
          if (split_part%n_children /= 2) then
-            error stop 'convert_chains_recurse: split part without exactly two children'
+            error stop 'convert_nodes_recurse: split part without exactly two children'
          end if
          if (split_part%first_child_part%n_items1 /= 1 .or. &
              split_part%last_child_part%n_items1 /= split_part%n_items1 - 1) then
-            error stop 'convert_chains_recurse: split part children are not the pair and the rest'
+            error stop 'convert_nodes_recurse: split part children are not the pair and the rest'
          end if
          ! assign_node_atoms writes the chosen pair to the first link
-         if (chain%n_links < 1) then
-            error stop 'convert_chains_recurse: node without links'
+         if (node%n_links < 1) then
+            error stop 'convert_nodes_recurse: node without links'
          end if
       end if
    end if
 
-   if (associated(chain%split_part)) then
-      cache_arrays%nodes(chain_idx)%split_part_idx = chain%split_part%global_idx
+   if (associated(node%split_part)) then
+      cache_arrays%nodes(this_idx)%split_part_idx = node%split_part%global_idx
    else
-      cache_arrays%nodes(chain_idx)%split_part_idx = 0
+      cache_arrays%nodes(this_idx)%split_part_idx = 0
    end if
 
    ! Links after the last used position
-   cache_arrays%nodes(chain_idx)%first_link = link_idx + 1
+   cache_arrays%nodes(this_idx)%first_link = link_idx + 1
 
-   link => chain%first_link
+   link => node%first_link
    do while (associated(link))
       link_idx = link_idx + 1
       cache_arrays%links(link_idx)%first_partref = partref_idx + 1
 
-      partref => link%first_partref
+      partref => link%parts%first_partref
       do while (associated(partref))
          partref_idx = partref_idx + 1
          cache_arrays%partref_entries(partref_idx) = partref%part%global_idx
@@ -449,28 +449,28 @@ recursive subroutine convert_chains_recurse(chain, cache_arrays, node_idx, partr
       link => link%next_link
    end do
 
-   cache_arrays%nodes(chain_idx)%last_link = link_idx
+   cache_arrays%nodes(this_idx)%last_link = link_idx
 
    ! Children: each one takes the next index, then its subtree the following
-   allocate(cache_arrays%nodes(chain_idx)%child_indices(chain%n_children))
+   allocate(cache_arrays%nodes(this_idx)%child_indices(node%n_children))
    n_children = 0
-   child_chain => chain%first_child_chain
-   do while (associated(child_chain))
+   child_node => node%first_child
+   do while (associated(child_node))
       n_children = n_children + 1
-      cache_arrays%nodes(chain_idx)%child_indices(n_children) = node_idx + 1
-      call convert_chains_recurse(child_chain, cache_arrays, node_idx, partref_idx, link_idx, &
+      cache_arrays%nodes(this_idx)%child_indices(n_children) = node_idx + 1
+      call convert_nodes_recurse(child_node, cache_arrays, node_idx, partref_idx, link_idx, &
                                   child_combinations, child_product)
 
       ! The first atom of molecule 1 is paired with each atom of molecule 2
-      n_items2 = child_chain%split_part%n_items2
+      n_items2 = child_node%split_part%n_items2
       partial_combinations = partial_combinations + (n_items2 * child_combinations)
       total_combinations = total_combinations * (n_items2 * child_product)
 
-      child_chain => child_chain%next_sibling_chain
+      child_node => child_node%next_sibling
    end do
 end subroutine
 
-subroutine print_chain_tree_array(atomtypes, cache_arrays)
+subroutine print_assignment_tree_array(atomtypes, cache_arrays)
 ! Print the assignment tree (as in Figure 2 of the paper, one node per
 ! split part labeled element*size) and its combination statistics
    type(partition_t), intent(in) :: atomtypes
@@ -482,7 +482,7 @@ subroutine print_chain_tree_array(atomtypes, cache_arrays)
    allocate(is_last_child(size(cache_arrays%nodes)))
 
    write(stdout, '(A)') '*'
-   call print_chain_recursive_array(atomtypes, cache_arrays, 1, 0, is_last_child)
+   call print_assignment_node_array(atomtypes, cache_arrays, 1, 0, is_last_child)
    write(stdout, *)
 
    if (cache_arrays%total_combinations < 1.0E+12) then
@@ -498,17 +498,17 @@ subroutine print_chain_tree_array(atomtypes, cache_arrays)
    write(stdout, *)
 end subroutine
 
-recursive subroutine print_chain_recursive_array(atomtypes, cache_arrays, chain_idx, depth, is_last_child)
+recursive subroutine print_assignment_node_array(atomtypes, cache_arrays, node_idx, depth, is_last_child)
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(in) :: cache_arrays
-   integer(IK), intent(in) :: chain_idx, depth
+   integer(IK), intent(in) :: node_idx, depth
    logical(LK), dimension(:), intent(inout) :: is_last_child
    integer(IK) :: child_idx, split_part_idx, first_atom_idx, n_children
    integer(IK) :: i, j
 
-   n_children = size(cache_arrays%nodes(chain_idx)%child_indices)
+   n_children = size(cache_arrays%nodes(node_idx)%child_indices)
    do i = 1, n_children
-      child_idx = cache_arrays%nodes(chain_idx)%child_indices(i)
+      child_idx = cache_arrays%nodes(node_idx)%child_indices(i)
 
       ! Tree drawing prefix
       is_last_child(depth + 1) = (i == n_children)
@@ -533,7 +533,7 @@ recursive subroutine print_chain_recursive_array(atomtypes, cache_arrays, chain_
          trim(atomic_symbols(atomtypes%parts(atomtypes%itemdir1(first_atom_idx))%elnum)), &
          cache_arrays%parts(split_part_idx)%n_items
 
-      call print_chain_recursive_array(atomtypes, cache_arrays, child_idx, depth + 1, is_last_child)
+      call print_assignment_node_array(atomtypes, cache_arrays, child_idx, depth + 1, is_last_child)
    end do
 end subroutine
 

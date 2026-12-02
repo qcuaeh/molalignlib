@@ -79,7 +79,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    if (error_code /= MOLALIGN_SUCCESS) return
 
    if (printassigntree_flag) then
-      call print_chain_tree_array( atomtypes, cache_arrays)
+      call print_assignment_tree_array( atomtypes, cache_arrays)
    end if
 
    call reset_register( register)
@@ -177,7 +177,7 @@ subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2
    if (error_code /= MOLALIGN_SUCCESS) return
 
    if (printassigntree_flag) then
-      call print_chain_tree_array( atomtypes, cache_arrays)
+      call print_assignment_tree_array( atomtypes, cache_arrays)
    end if
 
    call assign_atoms_local( coords1, coords2, cache_arrays, mapping1, mapdist)

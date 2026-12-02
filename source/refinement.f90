@@ -21,12 +21,12 @@ module refinement
 !
 ! The partition is kept as a part tree: refining a leaf part turns it into
 ! a branch whose children group its atoms by signature. Refinement levels
-! are recorded as the links of a chain; each link lists the parts of that
-! level and holds the vertex directory (itemdir) of the atoms placed at
-! that level. Assignment tree nodes are chains too: their links list the
-! parts refined at each level after the individualization of their split
-! part, so the search can replay the refinement; they need no vertex
-! directory, because the searches keep their own (indexed_list_types).
+! are recorded in a level chain (hna_chain); each level lists the parts of
+! that level and holds the vertex directory (itemdir) of the atoms placed
+! at that level. Assignment tree nodes have links that list the parts
+! refined at each level after the individualization of their split part,
+! so the search can replay the refinement; they need no vertex directory,
+! because the searches keep their own (indexed_list_types).
 use parameters
 use common_types
 use sorting
@@ -70,15 +70,15 @@ function hna_signature(adjc, itemdir) result(signature)
    signature = codes(:n_codes)
 end function
 
-subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
+subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, level)
 ! Subdivide the leaf part `part` by signature (Pseudocode S1): one child per
-! distinct signature, added to link, and every atom placed in its child and
-! in the vertex directory of link. A part whose atoms share one signature
+! distinct signature, added to level, and every atom placed in its child and
+! in the vertex directory of level. A part whose atoms share one signature
 ! gets a single child.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(part_nodeptr_t), dimension(:), intent(in) :: itemdir1, itemdir2
    type(partition_node_t), pointer, intent(inout) :: part
-   type(chain_node_t), pointer, intent(inout) :: link
+   type(level_t), intent(inout) :: level
    ! Local variables
    type(item_node_t), pointer :: item
    type(partition_node_t), pointer :: child_part
@@ -100,10 +100,10 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
       if (.not. associated(child_part)) then
          child_part => new_child_part(part)
          child_part%signature = signature
-         call link_part(link, child_part)
+         call link_part(level%parts, child_part)
       end if
       call add_new_item1(child_part, item%idx)
-      link%itemdir1(item%idx)%ptr => child_part
+      level%itemdir1(item%idx)%ptr => child_part
       item => item%next_item
    end do
 
@@ -115,33 +115,33 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, link)
       if (.not. associated(child_part)) then
          child_part => new_child_part(part)
          child_part%signature = signature
-         call link_part(link, child_part)
+         call link_part(level%parts, child_part)
       end if
       call add_new_item2(child_part, item%idx)
-      link%itemdir2(item%idx)%ptr => child_part
+      level%itemdir2(item%idx)%ptr => child_part
       item => item%next_item
    end do
 end subroutine
 
 subroutine refine_hna_partition(adjcs1, adjcs2, hna_chain, n_splits)
-! One refinement step of the whole partition: every part of the last link of
-! hna_chain is subdivided into a new link. n_splits is the number of parts
-! gained, zero once the partition is self-consistent.
+! One refinement step of the whole partition: every part of the last level
+! of hna_chain is subdivided into a new level. n_splits is the number of
+! parts gained, zero once the partition is self-consistent.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: hna_chain
+   type(level_chain_t), pointer, intent(inout) :: hna_chain
    integer(IK), intent(out) :: n_splits
    ! Local variables
-   type(chain_node_t), pointer :: link, new_link
+   type(level_t), pointer :: level, new_level
    type(partref_node_t), pointer :: partref
 
    n_splits = 0
 
-   link => hna_chain%last_link
-   new_link => new_chain_link(hna_chain)
+   level => hna_chain%last_level
+   new_level => add_level(hna_chain)
 
-   partref => link%first_partref
+   partref => level%parts%first_partref
    do while (associated(partref))
-      call refine_hna_part(adjcs1, adjcs2, link%itemdir1, link%itemdir2, partref%part, new_link)
+      call refine_hna_part(adjcs1, adjcs2, level%itemdir1, level%itemdir2, partref%part, new_level)
       n_splits = n_splits + partref%part%n_children - 1
       partref => partref%nextref
    end do
@@ -149,16 +149,16 @@ end subroutine
 
 subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
 ! Self-consistent HNA partition of both molecules: starting from the atom
-! types, refine until no part splits. The result is the last link of
+! types, refine until no part splits. The result is the last level of
 ! hna_chain. Fails with MOLALIGN_ERROR_NOT_CONFORMERS when a part holds
 ! different numbers of atoms of each molecule (non-isomorphic graphs).
 !
-! hna_chain and hna_tree (the part tree its links refer to) are returned
+! hna_chain and hna_tree (the part tree its levels refer to) are returned
 ! on success and on error; the caller owns both and must free them with
 ! delete_hna_chain.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
-   type(chaintree_node_t), pointer, intent(out) :: hna_chain
+   type(level_chain_t), pointer, intent(out) :: hna_chain
    type(partition_node_t), pointer, intent(out) :: hna_tree
    integer(IK), intent(out) :: error_code
    ! Local variables
@@ -173,7 +173,7 @@ subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, err
       if (n_splits == 0) exit
    end do
 
-   if (is_partition_uneven(hna_chain%last_link)) then
+   if (is_partition_uneven(hna_chain%last_level%parts)) then
       error_code = MOLALIGN_ERROR_NOT_CONFORMERS
       return
    end if
@@ -181,12 +181,12 @@ end subroutine
 
 subroutine delete_hna_chain(hna_chain, hna_tree)
 ! Free what chain_from_partition or build_schna_chain returns: the chain
-! first (its links refer to the parts), then the part tree. Both are always
-! associated, also when build_schna_chain fails.
-   type(chaintree_node_t), pointer, intent(inout) :: hna_chain
+! first (its levels refer to the parts), then the part tree. Both are
+! always associated, also when build_schna_chain fails.
+   type(level_chain_t), pointer, intent(inout) :: hna_chain
    type(partition_node_t), pointer, intent(inout) :: hna_tree
 
-   call delete_chain_tree(hna_chain)
+   call delete_level_chain(hna_chain)
    call delete_part_tree(hna_tree)
 end subroutine
 
@@ -239,18 +239,18 @@ end function
 subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, branch_parts, n_splits)
 ! Refinement step during assignment tree construction (Pseudocode S2, lines
 ! 10-12). Unlike refine_hna_partition, only parts that actually split are
-! subdivided; the others are carried over to the new level link without
+! subdivided; the others are carried over to the new level without
 ! entering its vertex directory. Each part that splits is recorded in the
 ! current link of the node `branch`, so the search can replay the step, and
 ! its children are added to branch_parts as candidates for later
 ! individualization. n_splits is the number of parts that split.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: hna_chain
-   type(chaintree_node_t), pointer, intent(inout) :: branch
-   type(chain_node_t), pointer, intent(inout) :: branch_parts
+   type(level_chain_t), pointer, intent(inout) :: hna_chain
+   type(assignment_node_t), pointer, intent(inout) :: branch
+   type(part_list_t), intent(inout) :: branch_parts
    integer(IK), intent(out) :: n_splits
    ! Local variables
-   type(chain_node_t), pointer :: level_link, next_level_link
+   type(level_t), pointer :: level, next_level
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: child_part
    logical(LK), dimension(:), allocatable :: will_split
@@ -258,28 +258,28 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
 
    n_splits = 0
 
-   level_link => hna_chain%last_link
-   allocate(will_split(level_link%n_parts))
+   level => hna_chain%last_level
+   allocate(will_split(level%parts%n_parts))
 
    ! Find the parts that split
-   partref => level_link%first_partref
-   do i = 1, level_link%n_parts
-      will_split(i) = would_part_split(adjcs1, adjcs2, level_link%itemdir1, level_link%itemdir2, &
+   partref => level%parts%first_partref
+   do i = 1, level%parts%n_parts
+      will_split(i) = would_part_split(adjcs1, adjcs2, level%itemdir1, level%itemdir2, &
             partref%part)
       partref => partref%nextref
    end do
 
-   ! New links are only created when some part splits
+   ! New levels and links are only created when some part splits
    if (.not. any(will_split)) return
 
-   next_level_link => new_chain_link(hna_chain)
+   next_level => add_level(hna_chain)
 
-   partref => level_link%first_partref
-   do i = 1, level_link%n_parts
+   partref => level%parts%first_partref
+   do i = 1, level%parts%n_parts
       if (will_split(i)) then
-         call refine_hna_part(adjcs1, adjcs2, level_link%itemdir1, level_link%itemdir2, &
-               partref%part, next_level_link)
-         call link_part(branch%last_link, partref%part)
+         call refine_hna_part(adjcs1, adjcs2, level%itemdir1, level%itemdir2, &
+               partref%part, next_level)
+         call link_part(branch%last_link%parts, partref%part)
          child_part => partref%part%first_child_part
          do while (associated(child_part))
             call add_branch_part(branch_parts, child_part)
@@ -287,7 +287,7 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
          end do
          n_splits = n_splits + 1
       else
-         call link_part(next_level_link, partref%part)
+         call link_part(next_level%parts, partref%part)
       end if
 
       partref => partref%nextref
@@ -295,12 +295,12 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    call add_link(branch)
 end subroutine
 
-subroutine split_part_first(part, link)
+subroutine split_part_first(part, level)
 ! Individualize the first pair of part (Pseudocode S2, lines 8-9): its first
 ! atoms go to a new first child and the rest to a second child, both added
-! to link and to its vertex directory
+! to level and to its vertex directory
    type(partition_node_t), pointer, intent(inout) :: part
-   type(chain_node_t), pointer, intent(inout) :: link
+   type(level_t), intent(inout) :: level
    ! Local variables
    type(partition_node_t), pointer :: child_part
    type(item_node_t), pointer :: item1, item2
@@ -319,22 +319,22 @@ subroutine split_part_first(part, link)
 
    ! Individualized pair
    child_part => new_child_part(part)
-   call link_part(link, child_part)
+   call link_part(level%parts, child_part)
    call add_new_item1(child_part, part%first_item1%idx)
    call add_new_item2(child_part, part%first_item2%idx)
-   link%itemdir1(part%first_item1%idx)%ptr => child_part
-   link%itemdir2(part%first_item2%idx)%ptr => child_part
+   level%itemdir1(part%first_item1%idx)%ptr => child_part
+   level%itemdir2(part%first_item2%idx)%ptr => child_part
 
    ! Remaining atoms
    child_part => new_child_part(part)
-   call link_part(link, child_part)
+   call link_part(level%parts, child_part)
    item1 => part%first_item1%next_item
    item2 => part%first_item2%next_item
    do while (associated(item1))
       call add_new_item1(child_part, item1%idx)
       call add_new_item2(child_part, item2%idx)
-      link%itemdir1(item1%idx)%ptr => child_part
-      link%itemdir2(item2%idx)%ptr => child_part
+      level%itemdir1(item1%idx)%ptr => child_part
+      level%itemdir2(item2%idx)%ptr => child_part
       item1 => item1%next_item
       item2 => item2%next_item
    end do
@@ -350,38 +350,38 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 ! deepest node of that path, and branch_parts holds the children of all
 ! parts that split on the way.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: hna_chain
-   type(chaintree_node_t), pointer, intent(inout) :: branch
-   type(chain_node_t), pointer, intent(inout) :: branch_parts
+   type(level_chain_t), pointer, intent(inout) :: hna_chain
+   type(assignment_node_t), pointer, intent(inout) :: branch
+   type(part_list_t), intent(inout) :: branch_parts
    type(partition_node_t), pointer, intent(in) :: branching_part
    type(partition_node_t), pointer, intent(inout) :: part_to_split
    integer(IK), intent(out) :: error_code
    ! Local variables
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: next_part_to_split
-   type(chain_node_t), pointer :: level_link, next_level_link
+   type(level_t), pointer :: level, next_level
    type(partition_node_t), pointer :: child_part
    integer(IK) :: n_splits
 
    error_code = MOLALIGN_SUCCESS
 
-   level_link => hna_chain%last_link
-   next_level_link => new_chain_link(hna_chain)
+   level => hna_chain%last_level
+   next_level => add_level(hna_chain)
 
    ! New assignment tree node for this split part
-   branch => new_child_chain(branch, part_to_split)
+   branch => new_child_node(branch, part_to_split)
    call add_link(branch)
 
    ! Carry the other parts over to the new level
-   partref => level_link%first_partref
+   partref => level%parts%first_partref
    do while (associated(partref))
       if (.not. associated(partref%part, part_to_split)) then
-         call link_part(next_level_link, partref%part)
+         call link_part(next_level%parts, partref%part)
       end if
       partref => partref%nextref
    end do
 
-   call split_part_first(part_to_split, next_level_link)
+   call split_part_first(part_to_split, next_level)
 
    child_part => part_to_split%first_child_part
    do while (associated(child_part))
@@ -395,14 +395,14 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
       if (n_splits == 0) exit
    end do
 
-   if (is_partition_uneven(hna_chain%last_link)) then
+   if (is_partition_uneven(hna_chain%last_level%parts)) then
       error_code = MOLALIGN_ERROR_NOT_CONFORMERS
       return
    end if
 
    ! Next degenerate part descending from branching_part
    next_part_to_split => null()
-   partref => hna_chain%last_link%first_partref
+   partref => hna_chain%last_level%parts%first_partref
    do while (associated(partref) .and. .not. associated(next_part_to_split))
       if (partref%part%n_items1 >= 2) then
          if (isdescendant(partref%part, branching_part)) then
@@ -426,12 +426,13 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
 ! below its deepest node. branch_parts is sorted by part size, so the
 ! smallest parts are individualized first.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chaintree_node_t), pointer, intent(inout) :: hna_chain, branch
-   type(chain_node_t), pointer, intent(in) :: branch_parts
+   type(level_chain_t), pointer, intent(inout) :: hna_chain
+   type(assignment_node_t), pointer, intent(inout) :: branch
+   type(part_list_t), intent(in) :: branch_parts
    integer(IK), intent(out) :: error_code
    ! Local variables
-   type(chain_node_t), pointer :: new_branch_parts
-   type(chaintree_node_t), pointer :: new_branch
+   type(part_list_t) :: new_branch_parts
+   type(assignment_node_t), pointer :: new_branch
    type(partref_node_t), pointer :: partref
 
    error_code = MOLALIGN_SUCCESS
@@ -440,15 +441,14 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
    do while (associated(partref))
       if (partref%part%n_children == 0) then
          new_branch => branch
-         ! Candidate list for this subtree only: freed once it is processed
-         new_branch_parts => new_bare_link()
+         ! Candidate list for this subtree only: emptied once it is processed
          call split_dependent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
                partref%part, partref%part, error_code)
          if (error_code == MOLALIGN_SUCCESS) then
             call split_independent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
                   error_code)
          end if
-         call delete_link(new_branch_parts)
+         call clear_part_list(new_branch_parts)
          if (error_code /= MOLALIGN_SUCCESS) return
       end if
       partref => partref%nextref
@@ -467,48 +467,47 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
    ! Local variables
-   type(chaintree_node_t), pointer :: hna_chain
+   type(level_chain_t), pointer :: hna_chain
    type(partition_node_t), pointer :: hna_tree
 
    call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
    if (error_code == MOLALIGN_SUCCESS) then
-      call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_link, cache_arrays, error_code)
+      call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, cache_arrays, error_code)
    end if
    call delete_hna_chain(hna_chain, hna_tree)
 end subroutine
 
-subroutine build_assignment_tree( adjcs1, adjcs2, hna_link, cache_arrays, error_code)
-! Build the assignment tree from the self-consistent HNA partition hna_link
+subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, cache_arrays, error_code)
+! Build the assignment tree from the self-consistent HNA partition hna_level
 ! (Pseudocode S2) and store it, together with the partition tree and the
 ! adjacency lists, in the fixed-size arrays used by the searches. The
 ! partition is rebuilt under a fresh root with one child per part of
-! hna_link; all parts with several pairs are the initial candidates for
+! hna_level; all parts with several pairs are the initial candidates for
 ! individualization.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   type(chain_node_t), pointer, intent(in) :: hna_link
+   type(level_t), intent(in) :: hna_level
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
    ! Local variables
    type(partition_node_t), pointer :: partition_tree
-   type(chaintree_node_t), pointer :: assignment_tree
-   type(chaintree_node_t), pointer :: hna_chain
-   type(chain_node_t), pointer :: branch_parts
+   type(assignment_node_t), pointer :: assignment_tree
+   type(level_chain_t), pointer :: hna_chain
+   type(part_list_t) :: branch_parts
    type(partition_node_t), pointer :: child_part
-   type(chain_node_t), pointer :: first_link
+   type(level_t), pointer :: first_level
    type(partref_node_t), pointer :: partref
 
    error_code = MOLALIGN_SUCCESS
 
    partition_tree => new_root_part()
-   branch_parts => new_bare_link()
-   assignment_tree => new_root_chain( size(hna_link%itemdir1), size(hna_link%itemdir2))
-   hna_chain => new_root_chain( size(hna_link%itemdir1), size(hna_link%itemdir2))
-   first_link => new_chain_link( hna_chain)
+   assignment_tree => new_root_node()
+   hna_chain => new_level_chain( size(hna_level%itemdir1), size(hna_level%itemdir2))
+   first_level => add_level( hna_chain)
 
-   partref => hna_link%first_partref
+   partref => hna_level%parts%first_partref
    do while (associated( partref))
       child_part => new_child_part( partition_tree)
-      call link_part( first_link, child_part)
+      call link_part(first_level%parts, child_part)
       call copy_part_items( partref%part, child_part)
       call add_branch_part( branch_parts, child_part)
       partref => partref%nextref
@@ -522,11 +521,11 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_link, cache_arrays, error_
    end if
 
    ! The searches only use cache_arrays: free the linked lists, on success
-   ! and on error. Chains and candidate lists refer to the parts, so they
-   ! go first and the part tree last.
-   call delete_link( branch_parts)
-   call delete_chain_tree( hna_chain)
-   call delete_chain_tree( assignment_tree)
+   ! and on error. Levels, nodes and candidate lists refer to the parts, so
+   ! they go first and the part tree last.
+   call clear_part_list( branch_parts)
+   call delete_level_chain( hna_chain)
+   call delete_assignment_tree( assignment_tree)
    call delete_part_tree( partition_tree)
 end subroutine
 
