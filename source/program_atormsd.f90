@@ -33,6 +33,8 @@ use file_reading
 use file_writing
 use arg_parsing
 use flags
+use error_codes
+use pair_setup
 implicit none
 
 logical(LK) :: printmapping_flag
@@ -44,20 +46,15 @@ character(LINE_LEN) :: posargs(2)
 type(atom_t), dimension(:), allocatable :: atoms1, atoms2
 type(bond_t), dimension(:), allocatable :: bonds1, bonds2
 type(bool_matrix), dimension(:), allocatable :: prunes
-type(partition_t) :: atomtypes
+type(molpair_t) :: pair
 type(register_t) :: register
 real(RK) :: rmsd
-real(RK) :: center1(3), center2(3), rotquat(4)
-real(RK), dimension(:), allocatable :: weights1, weights2, unit_weights
-real(RK) :: transmat2(3,3)
-real(RK), dimension(:,:), allocatable :: coords1, coords2, coords1w, coords2w, coords2r
-real(RK), dimension(:,:), allocatable :: full_coords1, full_coords2, full_coords2r
-integer(IK), dimension(:), allocatable :: atomset1, atomset2
+real(RK) :: rotquat(4)
+real(RK), dimension(:,:), allocatable :: full_coords2r
 integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
 integer(IK) :: max_records, max_trials, min_freq
 integer(IK) :: in_unit
 integer(IK) :: error_code
-integer(IK) :: n_atoms1, n_atoms2, n_padding
 integer(IK) :: i
 
 ! Set default options
@@ -146,98 +143,23 @@ case default
    stop
 end select
 
-! Pad the smaller cluster with dummy atoms appended at the end. Real atoms
-! keep their indices; padding atoms are recognised by index from here on.
-n_atoms1 = size(atoms1)
-n_atoms2 = size(atoms2)
-n_padding = max(n_atoms1, n_atoms2)
-call pad_atoms( atoms1, n_padding)
-call pad_atoms( atoms2, n_padding)
-
-! Atom sets only ever contain real atoms
-if (heavy_flag) then
-   call include_heavy_atoms( atoms1(1:n_atoms1), atomset1)
-   call include_heavy_atoms( atoms2(1:n_atoms2), atomset2)
-else
-   call include_all_atoms( atoms1(1:n_atoms1), atomset1)
-   call include_all_atoms( atoms2(1:n_atoms2), atomset2)
-end if
-
-! From here on the comparison works on the included atoms only, numbered
-! 1..size(atomset1) in molecule 1 and 1..size(atomset2) in molecule 2.
-! mapping1 maps included atoms to included atoms in that compact numbering;
-! complete_mapping turns it into full_mapping1 over all (padded) atoms.
-
-! Collect atom types in a partition
-call collect_atomtypes( atoms1(atomset1), atoms2(atomset2), atomtypes)
-
-! Abort if molecules are not isomers
-if (any(atomtypes%parts%n_items1 /= atomtypes%parts%n_items2)) then
-   write (stderr, '(A)') 'These molecules are not isomers'
-   stop
-end if
-
-! Weights of the included atoms, normalised to sum 1 over them so both
-! molecules are scaled by the same factor
-if (massweight_flag) then
-   weights1 = atomic_masses(atoms1(atomset1)%elnum)
-   weights2 = atomic_masses(atoms2(atomset2)%elnum)
-else
-   allocate (weights1(size(atomset1)), weights2(size(atomset2)))
-   weights1 = 1.0_RK
-   weights2 = 1.0_RK
-end if
-weights1 = weights1/sum(weights1)
-weights2 = weights2/sum(weights2)
-
-! Linear transformation applied to molecule 2
-if (mirror_flag) then
-   transmat2 = MIRROR_MATRIX
-else
-   transmat2 = IDENTITY_MATRIX
-end if
-
-! Coordinates of all (padded) atoms, molecule 2 transformed. They are only
-! used to align the whole molecule 2 and to pair the excluded atoms.
-allocate (unit_weights(n_padding))
-unit_weights = 1.0_RK
-full_coords1 = get_coords( atoms1, unit_weights, ORIGIN, IDENTITY_MATRIX)
-full_coords2 = get_coords( atoms2, unit_weights, ORIGIN, transmat2)
-
-! Coordinates of the included atoms, in the compact numbering of mapping1
-coords1 = full_coords1(:, atomset1)
-coords2 = full_coords2(:, atomset2)
-
-! Centers of the included atoms. They are taken from the coordinates, so
-! center2 is in the transformed (e.g. mirrored) frame of molecule 2.
-if (align_flag) then
-   center1 = get_centroid( coords1, weights1)
-   center2 = get_centroid( coords2, weights2)
-else
-   center1 = ORIGIN
-   center2 = ORIGIN
-end if
-
-! Weighted coordinates of the included atoms.
-! coords2 is already transformed, hence IDENTITY_MATRIX for both.
-coords1w = get_coords( coords1, weights1, center1, IDENTITY_MATRIX)
-coords2w = get_coords( coords2, weights2, center2, IDENTITY_MATRIX)
-
-! Move molecule 2 onto the center of molecule 1
-if (align_flag) then
-   call translate_coords( full_coords2, center1 - center2)
-   call translate_coords( coords2, center1 - center2)
-end if
+! Pad the smaller cluster, select the included atoms and collect their atom
+! types. From here on the comparison works on the included atoms only, in
+! the compact numbering of mapping1 (see pair_setup::molpair_t);
+! complete_pair_mapping turns mapping1 into full_mapping1 over all (padded)
+! atoms.
+call prepare_atom_pair( atoms1, atoms2, bonds1, bonds2, pair, error_code)
+call stop_on_pair_error( pair, error_code)
 
 if (remap_flag) then
 
-   call prune_procedure( atomtypes, coords1, coords2, prunes)
+   call prune_procedure( pair%atomtypes, pair%coords1, pair%coords2, prunes)
 
    if (align_flag) then
 
       call allocate_register( register, max_records)
-      call optimize_mapping_atoms( atomtypes, prunes, &
-            coords1w, coords2w, min_freq, max_trials, register, error_code)
+      call optimize_mapping_atoms( pair%atomtypes, prunes, &
+            pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
       if (error_code /= 0) then
          write (stderr, '(A)') 'Error: Assignment failed'
          stop
@@ -247,34 +169,27 @@ if (remap_flag) then
 
       do i = 1, register%n_records
          mapping1 = register%records(i)%mapping1
-         rotquat = least_rotquat( mapping1, coords1w, coords2w)
-         full_coords2r = rotated_coords( full_coords2, rotquat, center1)
-         coords2r = rotated_coords( coords2, rotquat, center1)
-         rmsd = sqrt( sqdistmean( mapping1, weights1, coords1, coords2r))
+         call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
 
          ! Pair the excluded atoms in the aligned frame (bonds, if the input
          ! format had any, are used as in conformsd)
-         call complete_mapping( atomset1, atomset2, mapping1, atoms1, atoms2, &
-               n_atoms1, n_atoms2, bonds1, bonds2, full_coords1, full_coords2r, full_mapping1)
+         call complete_pair_mapping( pair, mapping1, full_coords2r, full_mapping1)
 
          call report_result()
       end do
 
    else
 
-      allocate (mapping1(size(atomset1)))
-      call assign_atoms_pruned( atomtypes, coords1w, coords2w, prunes, mapping1, error_code)
+      allocate (mapping1(size(pair%atomset1)))
+      call assign_atoms_pruned( pair%atomtypes, pair%wcoords1, pair%wcoords2, prunes, &
+            mapping1, error_code)
       if (error_code /= 0) then
          write (stderr, '(A)') 'Error: Assignment failed'
          stop
       end if
 
-      full_coords2r = full_coords2
-      coords2r = coords2
-      rmsd = sqrt( sqdistmean( mapping1, weights1, coords1, coords2r))
-
-      call complete_mapping( atomset1, atomset2, mapping1, atoms1, atoms2, &
-            n_atoms1, n_atoms2, bonds1, bonds2, full_coords1, full_coords2r, full_mapping1)
+      call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
+      call complete_pair_mapping( pair, mapping1, full_coords2r, full_mapping1)
 
       call report_result()
 
@@ -282,33 +197,16 @@ if (remap_flag) then
 
 else
 
-   ! Abort if atoms do not match: the same atoms must be included in both
-   ! clusters, with the same types (the isomer check above guarantees that
-   ! both atom sets have the same size)
-   if (any(atomset1 /= atomset2)) then
-      write (stderr, '(A)') 'Atoms do not match'
-      stop
-   end if
-   if (any(atomtypes%itemdir1 /= atomtypes%itemdir2)) then
-      write (stderr, '(A)') 'Atoms do not match'
-      stop
-   end if
+   ! Abort if atoms do not match
+   call check_atom_order( pair, error_code)
+   call stop_on_pair_error( pair, error_code)
 
    ! Maintain input atom order, both among the included atoms and in the
    ! full (padded) permutation
-   call init_array( mapping1, size(atomset1), identity)
-   call init_array( full_mapping1, size(atoms1), identity)
+   call init_array( mapping1, size(pair%atomset1), identity)
+   call init_array( full_mapping1, size(pair%atoms1), identity)
 
-   if (align_flag) then
-      rotquat = least_rotquat( mapping1, coords1w, coords2w)
-      full_coords2r = rotated_coords( full_coords2, rotquat, center1)
-      coords2r = rotated_coords( coords2, rotquat, center1)
-   else
-      full_coords2r = full_coords2
-      coords2r = coords2
-   end if
-
-   rmsd = sqrt( sqdistmean( mapping1, weights1, coords1, coords2r))
+   call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
 
    call report_result()
 
@@ -349,11 +247,11 @@ subroutine report_result()
 ! reordered) are written in the -coords format with the RMSD in the title
 ! to standard output instead of the RMSD line.
 
-   if (coords_flag) call set_coords( atoms2, full_coords2r)
+   if (coords_flag) call set_coords( pair%atoms2, full_coords2r)
 
    if (coords_flag) then
       call write_file( int(stdout, IK), out_format, 'rmsd=' // str( rmsd), &
-            atoms2, bonds2, full_mapping1)
+            pair%atoms2, pair%bonds2, full_mapping1)
    else
       write (stdout,'(A)',advance='no') str( rmsd)
       if (printmapping_flag) then

@@ -11,6 +11,7 @@ module cbind_utils
    use alignment_atoms
    use flags
    use error_codes
+   use pair_setup
    implicit none
 
 contains
@@ -109,5 +110,28 @@ subroutine set_identity_transform(htrans)
    htrans(1)  = 1.0_RK;  htrans(6)  = 1.0_RK
    htrans(11) = 1.0_RK;  htrans(16) = 1.0_RK
 end subroutine set_identity_transform
+
+subroutine store_c_record(pair, irec, rmsd, rotquat, full_mapping1, &
+      c_rmsd_list, c_mapping_list, c_transform_list)
+! Write record irec (1-based) of the flat C outputs: the RMSD, the
+! homogeneous transform of rotquat (see build_homogeneous_transform) and
+! the full (padded) permutation, 0-based. Without alignment rotquat is
+! IDENTITY_QUATERNION and both centers are ORIGIN, so the transform is just
+! the linear transformation of molecule 2.
+   type(molpair_t), intent(in) :: pair
+   integer(IK), intent(in) :: irec
+   real(RK), intent(in) :: rmsd, rotquat(4)
+   integer(IK), dimension(:), intent(in) :: full_mapping1
+   real(RK),    dimension(*), intent(inout) :: c_rmsd_list
+   integer(IK), dimension(*), intent(inout) :: c_mapping_list
+   real(RK),    dimension(*), intent(inout) :: c_transform_list
+   integer(IK) :: base
+
+   c_rmsd_list(irec) = rmsd
+   call build_homogeneous_transform(rotquat, pair%transmat2, pair%center1, pair%center2, &
+         c_transform_list((irec-1)*16+1:irec*16))
+   base = (irec-1)*pair%n_padding
+   c_mapping_list(base+1:base+pair%n_padding) = full_mapping1 - 1  ! 0-based for C
+end subroutine store_c_record
 
 end module cbind_utils

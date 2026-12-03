@@ -13,6 +13,7 @@ module clib_conformsd
    use cbind_utils
    use flags
    use error_codes
+   use pair_setup
    implicit none
 
 contains
@@ -139,18 +140,13 @@ subroutine confo_rmsd(                                              &
    ! Local variables
    type(atom_t), dimension(:), allocatable :: atoms1, atoms2
    type(bond_t), dimension(:), allocatable :: bonds1, bonds2
-   type(adjc_t), dimension(:), allocatable :: adjcs1, adjcs2
-   type(partition_t) :: atomtypes
+   type(molpair_t)   :: pair
    type(register_t)  :: register
-   real(RK) :: rmsd, center1(3), center2(3), rotquat(4)
-   real(RK), dimension(:),   allocatable :: weights1, weights2, unit_weights
-   real(RK) :: transmat2(3,3)
-   real(RK), dimension(:,:), allocatable :: coords1, coords2, coords1w, coords2w, coords2r
-   real(RK), dimension(:,:), allocatable :: full_coords1, full_coords2, full_coords2r
-   integer(IK), dimension(:), allocatable :: atomset1, atomset2
+   real(RK) :: rmsd, rotquat(4)
+   real(RK), dimension(:,:), allocatable :: full_coords2r
    integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-   integer(IK) :: max_records, n_padding
-   integer(IK) :: i, j, base
+   integer(IK) :: max_records
+   integer(IK) :: i
 
    c_error_code = MOLALIGN_SUCCESS
    c_n_records = 0
@@ -193,132 +189,25 @@ subroutine confo_rmsd(                                              &
    call build_bonds(c_n_bonds1, c_bond_data1, bonds1)
    call build_bonds(c_n_bonds2, c_bond_data2, bonds2)
 
-   ! Pad the smaller molecule with dummy atoms appended at the end, so that
-   ! both molecules have n_padding atoms and every atom permutation can be a
-   ! bijection. Real atoms keep their indices; from here on padding atoms
-   ! are recognised by index (> c_n_atoms1 or > c_n_atoms2).
-   n_padding = max(c_n_atoms1, c_n_atoms2)
-   call pad_atoms(atoms1, n_padding)
-   call pad_atoms(atoms2, n_padding)
-
-   ! Atom sets only ever contain real atoms
-   if (heavy_flag) then
-      ! Include only heavy atoms
-      call include_heavy_atoms(atoms1(1:c_n_atoms1), atomset1)
-      call include_heavy_atoms(atoms2(1:c_n_atoms2), atomset2)
-   else
-      ! Include all atoms
-      call include_all_atoms(atoms1(1:c_n_atoms1), atomset1)
-      call include_all_atoms(atoms2(1:c_n_atoms2), atomset2)
-   end if
-
-   ! From here on the comparison works on the included atoms only, numbered
-   ! 1..size(atomset1) in molecule 1 and 1..size(atomset2) in molecule 2.
-   ! mapping1 maps included atoms to included atoms in that compact
-   ! numbering; complete_mapping turns it into full_mapping1 over all
+   ! Pad the smaller molecule, select the included atoms, collect their atom
+   ! types and build their bond graphs (perceived from geometry with
+   ! rebond_flag). Returns MOLALIGN_ERROR_NOT_ISOMERS, then, with
+   ! usebondtype_flag, MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
+   ! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
+   ! From here on the comparison works on the included atoms only, in the
+   ! compact numbering of mapping1 (see pair_setup::molpair_t);
+   ! complete_pair_mapping turns mapping1 into full_mapping1 over all
    ! (padded) atoms, which is what the caller receives.
-
-   ! Collect atom types in a partition
-   call collect_atomtypes(atoms1(atomset1), atoms2(atomset2), atomtypes)
-
-   ! Abort if molecules are not isomers. Without heavy_flag the atom sets
-   ! hold all real atoms, so different hydrogen counts are caught here.
-   if (any(atomtypes%parts%n_items1 /= atomtypes%parts%n_items2)) then
-      c_error_code = MOLALIGN_ERROR_NOT_ISOMERS
-      return
-   end if
-
-   ! Reset bonds (padding atoms never get bonds)
-   if (rebond_flag) then
-      call bonds_from_atoms(atoms1(1:c_n_atoms1), bonds1)
-      call bonds_from_atoms(atoms2(1:c_n_atoms2), bonds2)
-   end if
-
-   ! With usebondtype_flag, reject invalid bond types between included
-   ! atoms (returns MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
-   ! MOLALIGN_ERROR_INVALID_BOND_TYPE)
-   call check_bondtypes(atomset1, n_padding, bonds1, c_error_code)
+   call prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, c_max_frags, pair, c_error_code)
    if (c_error_code /= MOLALIGN_SUCCESS) return
-   call check_bondtypes(atomset2, n_padding, bonds2, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
-
-   ! Without usebondtype_flag only connectivity counts: adjacency_from_bonds
-   ! makes every bond UNDEFINED_BOND_TYPE. With it, the edges used by the
-   ! refinement carry the bond types; bonds of undefined type are then an
-   ! error.
-   ! Set adjacency lists of the included atoms (bonds to excluded atoms are
-   ! dropped)
-   call adjacency_from_bonds(atomset1, n_padding, bonds1, adjcs1, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
-   call adjacency_from_bonds(atomset2, n_padding, bonds2, adjcs2, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
-
-   ! Abort if either molecule has more fragments than allowed (counted on
-   ! the bond graph of the included atoms, which is what the search uses)
-   if (count_fragments(adjcs1) > c_max_frags .or. count_fragments(adjcs2) > c_max_frags) then
-      c_error_code = MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
-      return
-   end if
-
-   ! Weights of the included atoms, normalised to sum 1 over them so both
-   ! molecules are scaled by the same factor
-   if (massweight_flag) then
-      weights1 = atomic_masses(atoms1(atomset1)%elnum)
-      weights2 = atomic_masses(atoms2(atomset2)%elnum)
-   else
-      allocate (weights1(size(atomset1)), weights2(size(atomset2)))
-      weights1 = 1.0_RK
-      weights2 = 1.0_RK
-   end if
-   weights1 = weights1/sum(weights1)
-   weights2 = weights2/sum(weights2)
-
-   ! Linear transformation applied to molecule 2
-   if (mirror_flag) then
-      transmat2 = MIRROR_MATRIX
-   else
-      transmat2 = IDENTITY_MATRIX
-   end if
-
-   ! Coordinates of all (padded) atoms, molecule 2 transformed. They are only
-   ! used to align the whole molecule 2 and to pair the excluded atoms.
-   allocate (unit_weights(n_padding))
-   unit_weights = 1.0_RK
-   full_coords1 = get_coords(atoms1, unit_weights, ORIGIN, IDENTITY_MATRIX)
-   full_coords2 = get_coords(atoms2, unit_weights, ORIGIN, transmat2)
-
-   ! Coordinates of the included atoms, in the compact numbering of mapping1
-   coords1 = full_coords1(:, atomset1)
-   coords2 = full_coords2(:, atomset2)
-
-   ! Centers of the included atoms. They are taken from the coordinates, so
-   ! center2 is in the transformed (e.g. mirrored) frame of molecule 2.
-   if (align_flag) then
-      center1 = get_centroid(coords1, weights1)
-      center2 = get_centroid(coords2, weights2)
-   else
-      center1 = ORIGIN
-      center2 = ORIGIN
-   end if
-
-   ! Weighted coordinates of the included atoms.
-   ! coords2 is already transformed, hence IDENTITY_MATRIX for both.
-   coords1w = get_coords(coords1, weights1, center1, IDENTITY_MATRIX)
-   coords2w = get_coords(coords2, weights2, center2, IDENTITY_MATRIX)
-
-   ! Move molecule 2 onto the center of molecule 1
-   if (align_flag) then
-      call translate_coords(full_coords2, center1 - center2)
-      call translate_coords(coords2, center1 - center2)
-   end if
 
    if (remap_flag) then
 
       if (align_flag) then
 
          call allocate_register(register, max_records)
-         call optimize_mapping_conformer(adjcs1, adjcs2, atomtypes, &
-               coords1w, coords2w, c_min_freq, c_max_trials, register, c_error_code)
+         call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
          if (c_error_code /= MOLALIGN_SUCCESS) return
 
          if (printstats_flag) call print_records(register)
@@ -326,93 +215,54 @@ subroutine confo_rmsd(                                              &
          c_n_records = register%n_records
          do i = 1, register%n_records
             mapping1 = register%records(i)%mapping1
-            rotquat = least_rotquat(mapping1, coords1w, coords2w)
-            full_coords2r = rotated_coords(full_coords2, rotquat, center1)
-            coords2r = rotated_coords(coords2, rotquat, center1)
-            rmsd = sqrt(sqdistmean(mapping1, weights1, coords1, coords2r))
-            call build_homogeneous_transform(rotquat, transmat2, center1, center2, &
-                  c_transform_list((i-1)*16+1:i*16))
+            call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 
             ! Pair the excluded atoms in the aligned frame
-            call complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
-                  c_n_atoms1, c_n_atoms2, bonds1, bonds2, full_coords1, full_coords2r, full_mapping1)
+            call complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 
-            c_rmsd_list(i) = rmsd
-            base = (i-1) * n_padding
-            do j = 1, n_padding
-               c_mapping_list(base+j) = full_mapping1(j) - 1  ! 0-based for C
-            end do
+            call store_c_record(pair, i, rmsd, rotquat, full_mapping1, &
+                  c_rmsd_list, c_mapping_list, c_transform_list)
          end do
 
       else
 
-         call assign_mapping_conformer(adjcs1, adjcs2, atomtypes, coords1w, coords2w, mapping1, c_error_code)
+         call assign_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, mapping1, c_error_code)
          if (c_error_code /= MOLALIGN_SUCCESS) return
 
-         full_coords2r = full_coords2
-         coords2r = coords2
          ! Unaligned: molecule 2 is only transformed (mirrored or not)
-         call build_homogeneous_transform(IDENTITY_QUATERNION, transmat2, ORIGIN, ORIGIN, &
-               c_transform_list(1:16))
-         rmsd = sqrt(sqdistmean(mapping1, weights1, coords1, coords2r))
-
-         call complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
-               c_n_atoms1, c_n_atoms2, bonds1, bonds2, full_coords1, full_coords2r, full_mapping1)
+         call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
+         call complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 
          c_n_records = 1
-         c_rmsd_list(1) = rmsd
-         do j = 1, n_padding
-            c_mapping_list(j) = full_mapping1(j) - 1  ! 0-based for C
-         end do
+         call store_c_record(pair, 1, rmsd, rotquat, full_mapping1, &
+               c_rmsd_list, c_mapping_list, c_transform_list)
 
       end if
 
    else
 
-      ! Abort if atoms do not match: the same atoms must be included in
-      ! both molecules, with the same types (the isomer check above
-      ! guarantees that both atom sets have the same size)
-      if (any(atomset1 /= atomset2)) then
-         c_error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
-         return
-      end if
-      if (any(atomtypes%itemdir1 /= atomtypes%itemdir2)) then
-         c_error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
-         return
-      end if
+      ! Abort if atoms do not match (returns MOLALIGN_ERROR_ATOM_TYPE_MISMATCH)
+      call check_atom_order(pair, c_error_code)
+      if (c_error_code /= MOLALIGN_SUCCESS) return
 
       ! Maintain input atom order, both among the included atoms and in the
       ! full (padded) permutation. Identity is meaningful here: it is the
       ! mapping being tested.
-      call init_array(mapping1, size(atomset1), identity)
-      call init_array(full_mapping1, size(atoms1), identity)
+      call init_array(mapping1, size(pair%atomset1), identity)
+      call init_array(full_mapping1, size(pair%atoms1), identity)
 
       ! Abort if bonds do not match
-      if (adjacencydiff(mapping1, adjcs1, adjcs2) > 0) then
+      if (adjacencydiff(mapping1, pair%adjcs1, pair%adjcs2) > 0) then
          c_error_code = MOLALIGN_ERROR_BOND_MISMATCH
          return
       end if
 
-      if (align_flag) then
-         rotquat = least_rotquat(mapping1, coords1w, coords2w)
-         full_coords2r = rotated_coords(full_coords2, rotquat, center1)
-         coords2r = rotated_coords(coords2, rotquat, center1)
-         call build_homogeneous_transform(rotquat, transmat2, center1, center2, c_transform_list(1:16))
-      else
-         full_coords2r = full_coords2
-         coords2r = coords2
-         ! Unaligned: molecule 2 is only transformed (mirrored or not)
-         call build_homogeneous_transform(IDENTITY_QUATERNION, transmat2, ORIGIN, ORIGIN, &
-               c_transform_list(1:16))
-      end if
-
-      rmsd = sqrt(sqdistmean(mapping1, weights1, coords1, coords2r))
+      call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 
       c_n_records = 1
-      c_rmsd_list(1) = rmsd
-      do j = 1, n_padding
-         c_mapping_list(j) = full_mapping1(j) - 1  ! 0-based for C
-      end do
+      call store_c_record(pair, 1, rmsd, rotquat, full_mapping1, &
+            c_rmsd_list, c_mapping_list, c_transform_list)
 
    end if
 

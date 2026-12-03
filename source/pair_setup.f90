@@ -1,0 +1,374 @@
+! MolAlignLib
+! Copyright (C) 2026 José M. Vásquez
+
+! This program is free software: you can redistribute it and/or modify
+! it under the terms of the GNU General Public License as published by
+! the Free Software Foundation, either version 3 of the License, or
+! (at your option) any later version.
+
+! This program is distributed in the hope that it will be useful,
+! but WITHOUT ANY WARRANTY; without even the implied warranty of
+! MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+! GNU General Public License for more details.
+
+! You should have received a copy of the GNU General Public License
+! along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+module pair_setup
+! Preparation of the two molecules for comparison, shared by the programs
+! and the C bindings: padding, included atoms, atom types, bond graphs and
+! the coordinates used by the searches (prepare_atom_pair,
+! prepare_bonded_pair); and, for each result, the superposition of
+! molecule 2 (superpose_pair) and the full atom permutation
+! (complete_pair_mapping).
+!
+! The routines report errors through error_code and never stop, so the C
+! bindings can return the code; the programs pass it to stop_on_pair_error,
+! which turns it into a message.
+! They read the run options from flags (heavy_flag, massweight_flag,
+! mirror_flag, align_flag, rebond_flag, usebondtype_flag), which the
+! caller must set first.
+use parameters
+use common_types
+use chemdata
+use molecule
+use adjacency
+use euclidean
+use assorting
+use flags
+use error_codes
+implicit none
+private
+public molpair_t
+public prepare_atom_pair
+public prepare_bonded_pair
+public check_atom_order
+public superpose_pair
+public complete_pair_mapping
+public stop_on_pair_error
+
+! The two molecules, ready for comparison.
+!
+! atoms and bonds are full (padded) arrays: the smaller molecule is padded
+! with dummy atoms appended after its real atoms, so that both molecules
+! have n_padding atoms and every atom permutation can be a bijection. Real
+! atoms keep their indices; padding atoms are recognised by index
+! (> n_atoms1 or > n_atoms2) and never get bonds.
+!
+! The comparison works on the included atoms only (atomset1, atomset2),
+! numbered 1..size(atomset1) in molecule 1 and 1..size(atomset2) in
+! molecule 2. atomtypes, adjcs, weights, coords and wcoords use that
+! compact numbering, and so do the atom mappings of the searches
+! (mapping1); complete_pair_mapping turns a mapping into a permutation of
+! all (padded) atoms.
+type :: molpair_t
+   ! Number of real atoms of each molecule, and of atoms after padding
+   integer(IK) :: n_atoms1, n_atoms2, n_padding
+   type(atom_t), dimension(:), allocatable :: atoms1, atoms2
+   type(bond_t), dimension(:), allocatable :: bonds1, bonds2
+   integer(IK), dimension(:), allocatable :: atomset1, atomset2
+   type(partition_t) :: atomtypes
+   ! Bond graphs of the included atoms, their numbers of fragments and the
+   ! maximum allowed (only set by prepare_bonded_pair)
+   type(adjc_t), dimension(:), allocatable :: adjcs1, adjcs2
+   integer(IK) :: n_frags1 = 0, n_frags2 = 0, max_frags = 0
+   ! Weights of the included atoms, normalised to sum 1
+   real(RK), dimension(:), allocatable :: weights1, weights2
+   ! Linear transformation applied to molecule 2 (MIRROR_MATRIX or
+   ! IDENTITY_MATRIX)
+   real(RK) :: transmat2(3,3)
+   ! Centers of the included atoms (ORIGIN without align_flag); center2 is
+   ! in the transformed frame of molecule 2
+   real(RK) :: center1(3), center2(3)
+   ! Coordinates of all (padded) atoms, molecule 2 transformed and, with
+   ! align_flag, moved onto the center of molecule 1. They are only used to
+   ! align the whole molecule 2 and to pair the excluded atoms.
+   real(RK), dimension(:,:), allocatable :: full_coords1, full_coords2
+   ! Coordinates of the included atoms, as full_coords
+   real(RK), dimension(:,:), allocatable :: coords1, coords2
+   ! Weighted coordinates of the included atoms, each molecule centered on
+   ! its own center: the coordinates the searches work on
+   real(RK), dimension(:,:), allocatable :: wcoords1, wcoords2
+end type
+
+contains
+
+subroutine prepare_atom_pair(atoms1, atoms2, bonds1, bonds2, pair, error_code)
+! Prepare two atom clusters (atormsd): no bond graphs are built. The bonds
+! are kept as given, only to pair the excluded atoms
+! (complete_pair_mapping). Fails with MOLALIGN_ERROR_NOT_ISOMERS.
+   type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
+   type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
+   type(molpair_t), intent(out) :: pair
+   integer(IK), intent(out) :: error_code
+
+   call set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+
+   call set_coordinates(pair)
+end subroutine
+
+subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, error_code)
+! Prepare two molecules with bond graphs (conformsd, isormsd). Fails, in
+! this order of checks, with MOLALIGN_ERROR_NOT_ISOMERS, then (only with
+! usebondtype_flag) MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
+! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
+! when either molecule has more than max_frags fragments (pair%n_frags1
+! and pair%n_frags2 tell which).
+   type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
+   type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
+   integer(IK), intent(in) :: max_frags
+   type(molpair_t), intent(out) :: pair
+   integer(IK), intent(out) :: error_code
+
+   pair%max_frags = max_frags
+
+   call set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+
+   call set_bond_graphs(pair, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+
+   call set_coordinates(pair)
+end subroutine
+
+subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
+! Pad the molecules, select the included atoms and collect their atom
+! types. Fails with MOLALIGN_ERROR_NOT_ISOMERS when the molecules are not
+! isomers. Without heavy_flag the atom sets hold all real atoms, so
+! different hydrogen counts are caught here.
+   type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
+   type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
+   type(molpair_t), intent(inout) :: pair
+   integer(IK), intent(out) :: error_code
+
+   error_code = MOLALIGN_SUCCESS
+
+   pair%atoms1 = atoms1
+   pair%atoms2 = atoms2
+   pair%bonds1 = bonds1
+   pair%bonds2 = bonds2
+
+   ! Pad the smaller molecule with dummy atoms appended at the end
+   pair%n_atoms1 = size(atoms1)
+   pair%n_atoms2 = size(atoms2)
+   pair%n_padding = max(pair%n_atoms1, pair%n_atoms2)
+   call pad_atoms(pair%atoms1, pair%n_padding)
+   call pad_atoms(pair%atoms2, pair%n_padding)
+
+   ! Atom sets only ever contain real atoms
+   if (heavy_flag) then
+      ! Include only heavy atoms
+      call include_heavy_atoms(pair%atoms1(1:pair%n_atoms1), pair%atomset1)
+      call include_heavy_atoms(pair%atoms2(1:pair%n_atoms2), pair%atomset2)
+   else
+      ! Include all atoms
+      call include_all_atoms(pair%atoms1(1:pair%n_atoms1), pair%atomset1)
+      call include_all_atoms(pair%atoms2(1:pair%n_atoms2), pair%atomset2)
+   end if
+
+   ! Collect atom types in a partition
+   call collect_atomtypes(pair%atoms1(pair%atomset1), pair%atoms2(pair%atomset2), pair%atomtypes)
+
+   ! Abort if molecules are not isomers
+   if (any(pair%atomtypes%parts%n_items1 /= pair%atomtypes%parts%n_items2)) then
+      error_code = MOLALIGN_ERROR_NOT_ISOMERS
+      return
+   end if
+end subroutine
+
+subroutine set_bond_graphs(pair, error_code)
+! Bond graphs of the included atoms (bonds to excluded atoms are dropped),
+! with the bonds perceived from geometry with rebond_flag. Fails with
+! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or MOLALIGN_ERROR_INVALID_BOND_TYPE
+! (only with usebondtype_flag), then with MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
+   type(molpair_t), intent(inout) :: pair
+   integer(IK), intent(out) :: error_code
+
+   ! Reset bonds, with tolerance bond_tol (padding atoms never get bonds)
+   if (rebond_flag) then
+      call bonds_from_atoms(pair%atoms1(1:pair%n_atoms1), pair%bonds1)
+      call bonds_from_atoms(pair%atoms2(1:pair%n_atoms2), pair%bonds2)
+   end if
+
+   ! With usebondtype_flag, reject invalid bond types between included
+   ! atoms (MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
+   ! MOLALIGN_ERROR_INVALID_BOND_TYPE)
+   call check_bondtypes(pair%atomset1, pair%n_padding, pair%bonds1, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+   call check_bondtypes(pair%atomset2, pair%n_padding, pair%bonds2, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+
+   ! Without usebondtype_flag only connectivity counts: adjacency_from_bonds
+   ! makes every bond UNDEFINED_BOND_TYPE. With it, two atom pairs match
+   ! when both are unbonded or bonded with the same type, so bond types
+   ! guide the HNA refinement and count in the adjacency difference; bonds
+   ! of undefined type are then an error.
+   call adjacency_from_bonds(pair%atomset1, pair%n_padding, pair%bonds1, pair%adjcs1, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+   call adjacency_from_bonds(pair%atomset2, pair%n_padding, pair%bonds2, pair%adjcs2, error_code)
+   if (error_code /= MOLALIGN_SUCCESS) return
+
+   ! Abort if either molecule has more fragments than allowed (counted on
+   ! the bond graph of the included atoms, which is what the search uses)
+   pair%n_frags1 = count_fragments(pair%adjcs1)
+   pair%n_frags2 = count_fragments(pair%adjcs2)
+   if (pair%n_frags1 > pair%max_frags .or. pair%n_frags2 > pair%max_frags) then
+      error_code = MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
+      return
+   end if
+end subroutine
+
+subroutine set_coordinates(pair)
+! Weights, transformation of molecule 2, centers and coordinates (see
+! molpair_t)
+   type(molpair_t), intent(inout) :: pair
+   ! Local variables
+   real(RK), dimension(:), allocatable :: unit_weights
+
+   ! Weights of the included atoms, normalised to sum 1 over them so both
+   ! molecules are scaled by the same factor
+   if (massweight_flag) then
+      pair%weights1 = atomic_masses(pair%atoms1(pair%atomset1)%elnum)
+      pair%weights2 = atomic_masses(pair%atoms2(pair%atomset2)%elnum)
+   else
+      allocate (pair%weights1(size(pair%atomset1)), pair%weights2(size(pair%atomset2)))
+      pair%weights1 = 1.0_RK
+      pair%weights2 = 1.0_RK
+   end if
+   pair%weights1 = pair%weights1/sum(pair%weights1)
+   pair%weights2 = pair%weights2/sum(pair%weights2)
+
+   ! Linear transformation applied to molecule 2
+   if (mirror_flag) then
+      pair%transmat2 = MIRROR_MATRIX
+   else
+      pair%transmat2 = IDENTITY_MATRIX
+   end if
+
+   ! Coordinates of all (padded) atoms, molecule 2 transformed
+   allocate (unit_weights(pair%n_padding))
+   unit_weights = 1.0_RK
+   pair%full_coords1 = get_coords(pair%atoms1, unit_weights, ORIGIN, IDENTITY_MATRIX)
+   pair%full_coords2 = get_coords(pair%atoms2, unit_weights, ORIGIN, pair%transmat2)
+
+   ! Coordinates of the included atoms, in the compact numbering of mapping1
+   pair%coords1 = pair%full_coords1(:, pair%atomset1)
+   pair%coords2 = pair%full_coords2(:, pair%atomset2)
+
+   ! Centers of the included atoms. They are taken from the coordinates, so
+   ! center2 is in the transformed (e.g. mirrored) frame of molecule 2.
+   if (align_flag) then
+      pair%center1 = get_centroid(pair%coords1, pair%weights1)
+      pair%center2 = get_centroid(pair%coords2, pair%weights2)
+   else
+      pair%center1 = ORIGIN
+      pair%center2 = ORIGIN
+   end if
+
+   ! Weighted coordinates of the included atoms.
+   ! coords2 is already transformed, hence IDENTITY_MATRIX for both.
+   pair%wcoords1 = get_coords(pair%coords1, pair%weights1, pair%center1, IDENTITY_MATRIX)
+   pair%wcoords2 = get_coords(pair%coords2, pair%weights2, pair%center2, IDENTITY_MATRIX)
+
+   ! Move molecule 2 onto the center of molecule 1
+   if (align_flag) then
+      call translate_coords(pair%full_coords2, pair%center1 - pair%center2)
+      call translate_coords(pair%coords2, pair%center1 - pair%center2)
+   end if
+end subroutine
+
+subroutine check_atom_order(pair, error_code)
+! Without remapping the input atom order is kept, so the same atoms must be
+! included in both molecules, with the same types (the isomer check
+! guarantees that both atom sets have the same size). Fails with
+! MOLALIGN_ERROR_ATOM_TYPE_MISMATCH otherwise.
+   type(molpair_t), intent(in) :: pair
+   integer(IK), intent(out) :: error_code
+
+   error_code = MOLALIGN_SUCCESS
+
+   if (any(pair%atomset1 /= pair%atomset2)) then
+      error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
+      return
+   end if
+   if (any(pair%atomtypes%itemdir1 /= pair%atomtypes%itemdir2)) then
+      error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
+      return
+   end if
+end subroutine
+
+subroutine superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
+! Superpose molecule 2 onto molecule 1 under mapping1. With align_flag,
+! rotquat is the rotation that minimises the RMSD of the weighted
+! coordinates, and full_coords2r the full coordinates of molecule 2 rotated
+! by it about center1; without it, rotquat is IDENTITY_QUATERNION and
+! full_coords2r is full_coords2 as it is. rmsd is the weighted RMSD of the
+! included atoms in that frame.
+   type(molpair_t), intent(in) :: pair
+   integer(IK), dimension(:), intent(in) :: mapping1
+   real(RK), intent(out) :: rotquat(4)
+   real(RK), dimension(:,:), allocatable, intent(out) :: full_coords2r
+   real(RK), intent(out) :: rmsd
+   ! Local variables
+   real(RK), dimension(:,:), allocatable :: coords2r
+
+   if (align_flag) then
+      rotquat = least_rotquat(mapping1, pair%wcoords1, pair%wcoords2)
+      full_coords2r = rotated_coords(pair%full_coords2, rotquat, pair%center1)
+      coords2r = rotated_coords(pair%coords2, rotquat, pair%center1)
+   else
+      rotquat = IDENTITY_QUATERNION
+      full_coords2r = pair%full_coords2
+      coords2r = pair%coords2
+   end if
+
+   rmsd = sqrt(sqdistmean(mapping1, pair%weights1, pair%coords1, coords2r))
+end subroutine
+
+subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
+! Full permutation of all (padded) atoms from the mapping of the included
+! atoms, pairing the excluded atoms in the frame of full_coords2r (see
+! molecule::complete_mapping)
+   type(molpair_t), intent(in) :: pair
+   integer(IK), dimension(:), intent(in) :: mapping1
+   real(RK), dimension(:,:), intent(in) :: full_coords2r
+   integer(IK), dimension(:), allocatable, intent(out) :: full_mapping1
+
+   call complete_mapping(pair%atomset1, pair%atomset2, mapping1, pair%atoms1, pair%atoms2, &
+         pair%n_atoms1, pair%n_atoms2, pair%bonds1, pair%bonds2, pair%full_coords1, full_coords2r, &
+         full_mapping1)
+end subroutine
+
+subroutine stop_on_pair_error(pair, error_code)
+! For the programs: stop with a message when error_code is one of the errors
+! of prepare_atom_pair, prepare_bonded_pair and check_atom_order, and
+! return when it is MOLALIGN_SUCCESS
+   type(molpair_t), intent(in) :: pair
+   integer(IK), intent(in) :: error_code
+
+   if (error_code == MOLALIGN_SUCCESS) then
+      return
+   else if (error_code == MOLALIGN_ERROR_NOT_ISOMERS) then
+      write (stderr, '(A)') 'These molecules are not isomers'
+   else if (error_code == MOLALIGN_ERROR_UNDEFINED_BOND_TYPE) then
+      write (stderr, '(A)') 'Bonds of undefined type cannot be compared (see -usebondtype)'
+   else if (error_code == MOLALIGN_ERROR_INVALID_BOND_TYPE) then
+      write (stderr, '(A)') 'Invalid bond type between compared atoms'
+   else if (error_code == MOLALIGN_ERROR_TOO_MANY_FRAGMENTS) then
+      if (pair%n_frags1 > pair%max_frags) then
+         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frags1, &
+               'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
+      else
+         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frags2, &
+               'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
+      end if
+   else if (error_code == MOLALIGN_ERROR_ATOM_TYPE_MISMATCH) then
+      write (stderr, '(A)') 'Atoms do not match'
+   else
+      error stop 'stop_on_pair_error: unexpected error code'
+   end if
+   stop
+end subroutine
+
+end module
