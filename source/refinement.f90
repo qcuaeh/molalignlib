@@ -310,8 +310,8 @@ subroutine split_part_first(part, level)
       if (part%n_children /= 0) then
          error stop 'split_part_first: part is not a leaf'
       end if
-      ! The rest is copied in pairs: extra atoms of molecule 2 would be
-      ! dropped, and a single pair would leave an empty second child
+      ! An uneven part would give uneven children, and a single pair would
+      ! leave an empty second child
       if (part%n_items1 /= part%n_items2 .or. part%n_items1 < 2) then
          error stop 'split_part_first: part is uneven or has a single pair'
       end if
@@ -325,17 +325,23 @@ subroutine split_part_first(part, level)
    level%itemdir1(part%first_item1%idx)%ptr => child_part
    level%itemdir2(part%first_item2%idx)%ptr => child_part
 
-   ! Remaining atoms
+   ! Remaining atoms. Each molecule is walked on its own, so that a part
+   ! with more atoms of one molecule neither drops atoms of molecule 2 nor
+   ! reads past the end of the list of molecule 2.
    child_part => new_child_part(part)
    call link_part(level%parts, child_part)
+
    item1 => part%first_item1%next_item
-   item2 => part%first_item2%next_item
    do while (associated(item1))
       call add_new_item1(child_part, item1%idx)
-      call add_new_item2(child_part, item2%idx)
       level%itemdir1(item1%idx)%ptr => child_part
-      level%itemdir2(item2%idx)%ptr => child_part
       item1 => item1%next_item
+   end do
+
+   item2 => part%first_item2%next_item
+   do while (associated(item2))
+      call add_new_item2(child_part, item2%idx)
+      level%itemdir2(item2%idx)%ptr => child_part
       item2 => item2%next_item
    end do
 end subroutine
