@@ -31,14 +31,12 @@ use alignment_atoms
 use file_utils
 use file_reading
 use file_writing
-use arg_parsing
+use program_utils
 use flags
 use error_codes
 use pair_setup
 implicit none
 
-logical(LK) :: printmapping_flag
-logical(LK) :: coords_flag
 character(:), allocatable :: title1, title2
 character(:), allocatable :: arg
 character(:), allocatable :: in_format, out_format
@@ -242,34 +240,11 @@ subroutine print_usage()
 end subroutine
 
 subroutine report_result()
-! Report the current result. Without -coords, print the RMSD (and the atom mapping with -printmapping).
-! With -coords, the coordinates of molecule 2 (as aligned, if at all, and
-! reordered) are written in the -coords format with the RMSD in the title
-! to standard output instead of the RMSD line.
-
-   if (coords_flag) call set_coords( pair%atoms2, full_coords2r)
-
-   if (coords_flag) then
-      call write_file( int(stdout, IK), out_format, 'rmsd=' // str( rmsd), &
-            pair%atoms2, pair%bonds2, full_mapping1)
-   else
-      write (stdout,'(A)',advance='no') str( rmsd)
-      if (printmapping_flag) then
-         write (stdout,'(1X)',advance='no')
-         call print_permutation( full_mapping1)
-      end if
-      write (stdout,*)
-   end if
-end subroutine
-
-subroutine print_option(head, desc)
-! One line of the option list: the option and its argument, then the
-! description.
-   character(*), intent(in) :: head, desc
-   character(18) :: column
-
-   column = head
-   write (stderr, '(2X,A,1X,A)') column, desc
+! Report the current result: the RMSD (and the atom mapping with
+! -printmapping) or, with -coords, the coordinates of molecule 2 with the
+! RMSD in the title (see file_writing::write_result)
+   call write_result( pair, full_coords2r, full_mapping1, out_format, &
+         'rmsd=' // str( rmsd), str( rmsd))
 end subroutine
 
 end program

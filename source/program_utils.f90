@@ -14,7 +14,10 @@
 ! You should have received a copy of the GNU General Public License
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-module arg_parsing
+module program_utils
+! Utilities shared by the programs (atormsd, conformsd, isormsd) and not by
+! the C bindings: command-line argument parsing and the lines of the option
+! list
 use parameters
 
 implicit none
@@ -26,6 +29,7 @@ public get_arg
 public read_posarg
 public read_optarg
 public init_args
+public print_option
 
 interface read_optarg
    module procedure int_read_optarg
@@ -114,7 +118,7 @@ subroutine int_read_optarg(option, optarg, min_value)
    character(*), intent(in) :: option
    integer(IK), intent(out) :: optarg
    integer(IK), intent(in) :: min_value
-   character(:), allocatable :: chararg 
+   character(:), allocatable :: chararg
    integer(IK) :: stat
 
    call get_optarg(option, chararg)
@@ -133,7 +137,7 @@ end subroutine
 subroutine real_read_optarg(option, optarg)
    character(*), intent(in) :: option
    real(RK), intent(out) :: optarg
-   character(:), allocatable :: chararg 
+   character(:), allocatable :: chararg
    integer(IK) :: stat
 
    call get_optarg(option, chararg)
@@ -142,6 +146,16 @@ subroutine real_read_optarg(option, optarg)
       write (stderr, '(A,1X,A,1X,A)') 'Option', option, 'requires a numeric argument'
       stop
    end if
+end subroutine
+
+subroutine print_option(head, desc)
+! One line of the option list: the option and its argument, then the
+! description.
+   character(*), intent(in) :: head, desc
+   character(18) :: column
+
+   column = head
+   write (stderr, '(2X,A,1X,A)') column, desc
 end subroutine
 
 end module

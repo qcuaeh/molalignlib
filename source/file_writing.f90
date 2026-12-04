@@ -22,12 +22,20 @@ use chemdata
 use molecule
 use file_utils
 use flags
+use pair_setup
 
 implicit none
 
 private
-public write_file
+public coords_flag
+public printmapping_flag
+public write_result
 public check_out_format
+
+! Output options of the programs (-coords, -printmapping), read by
+! write_result. The C bindings neither set nor read them.
+logical(LK) :: coords_flag
+logical(LK) :: printmapping_flag
 
 ! MOL/SDF bond type number 8 (any), written for the bond types that have no
 ! MOL/SDF number
@@ -37,7 +45,7 @@ contains
 
 subroutine check_out_format(option, out_format)
 ! Lowercase out_format, the argument of option, and stop if it is not one of
-! the formats write_file can write
+! the formats write_result can write
    character(*), intent(in) :: option
    character(:), allocatable, intent(inout) :: out_format
 
@@ -53,30 +61,50 @@ subroutine check_out_format(option, out_format)
    end select
 end subroutine
 
-subroutine write_file(unit, out_format, title, atoms, bonds, mapping1)
-! Write the atoms in the order atoms(mapping1(i)), in the given format.
-! Padding atoms (elnum = PADDING_ELNUM) are written as dummy atoms X.
-   integer(IK), intent(in) :: unit
-   character(*), intent(in) :: out_format
-   character(*), intent(in) :: title
-   type(atom_t), dimension(:), intent(in) :: atoms
-   type(bond_t), dimension(:), intent(in) :: bonds
-   integer(IK), dimension(:), intent(in) :: mapping1
+subroutine write_result(pair, full_coords2r, full_mapping1, out_format, title, line)
+! Report a result of the programs to standard output. Without coords_flag
+! (-coords), print line (the RMSD, and whatever else the program reports)
+! and, with printmapping_flag (-printmapping), the atom permutation
+! full_mapping1. With coords_flag, write instead the coordinates of
+! molecule 2 (full_coords2r: as aligned, if at all) in the out_format
+! format, with title as the title, in the order atoms2(full_mapping1(i)).
+! Padding atoms (elnum = PADDING_ELNUM) are written as dummy atoms X. The
+! coordinates are stored in pair%atoms2. out_format is only allocated, and
+! only used, with coords_flag.
+   type(molpair_t), intent(inout) :: pair
+   real(RK), dimension(:,:), intent(in) :: full_coords2r
+   integer(IK), dimension(:), intent(in) :: full_mapping1
+   character(:), allocatable, intent(in) :: out_format
+   character(*), intent(in) :: title, line
+   ! Local variables
+   integer(IK) :: unit
 
-   select case (out_format)
-   case ('xyz')
-      call write_file_xyz(unit, title, atoms, bonds, mapping1)
-   case ('sdf')
-      call write_file_sdf(unit, title, atoms, bonds, mapping1)
-   case ('mol2')
-      call write_file_mol2(unit, title, atoms, bonds, mapping1)
-   case default
-      write (stderr, '(A,A,A)') 'File format "', out_format, '" is not supported'
-      stop
-   end select
+   unit = int(stdout, IK)
+
+   if (coords_flag) then
+      call set_coords(pair%atoms2, full_coords2r)
+      select case (out_format)
+      case ('xyz')
+         call write_xyz(unit, title, pair%atoms2, pair%bonds2, full_mapping1)
+      case ('sdf')
+         call write_sdf(unit, title, pair%atoms2, pair%bonds2, full_mapping1)
+      case ('mol2')
+         call write_mol2(unit, title, pair%atoms2, pair%bonds2, full_mapping1)
+      case default
+         write (stderr, '(A,A,A)') 'File format "', out_format, '" is not supported'
+         stop
+      end select
+   else
+      write (unit,'(A)',advance='no') line
+      if (printmapping_flag) then
+         write (unit,'(1X)',advance='no')
+         call print_permutation(full_mapping1)
+      end if
+      write (unit,*)
+   end if
 end subroutine
 
-subroutine write_file_xyz(unit, title, atoms, bonds, mapping1)
+subroutine write_xyz(unit, title, atoms, bonds, mapping1)
    integer(IK), intent(in) :: unit
    character(*), intent(in) :: title
    type(atom_t), dimension(:), intent(in) :: atoms
@@ -97,7 +125,7 @@ subroutine write_file_xyz(unit, title, atoms, bonds, mapping1)
    end do
 end subroutine
 
-subroutine write_file_sdf(unit, title, atoms, bonds, mapping1)
+subroutine write_sdf(unit, title, atoms, bonds, mapping1)
 ! Write SDF (Structure Data Format) files
    integer(IK), intent(in) :: unit
    character(*), intent(in) :: title
@@ -154,7 +182,7 @@ subroutine write_file_sdf(unit, title, atoms, bonds, mapping1)
    write (unit, '(A)') '$$$$'
 end subroutine
 
-subroutine write_file_mol2(unit, title, atoms, bonds, mapping1)
+subroutine write_mol2(unit, title, atoms, bonds, mapping1)
 ! Write SYBYL MOL2 files
    integer(IK), intent(in) :: unit
    character(*), intent(in) :: title
