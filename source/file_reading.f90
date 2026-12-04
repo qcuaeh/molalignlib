@@ -257,6 +257,106 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
    bonds = real_bonds(1:n_bonds)
 end subroutine
 
+subroutine check_read(stat, fmtname)
+! Stop with 'Invalid <fmtname> format' when a read failed (stat /= 0)
+   integer(IK), intent(in) :: stat
+   character(*), intent(in) :: fmtname
+
+   if (stat /= 0) then
+      write (stderr, '(A)') 'Invalid ' // fmtname // ' format'
+      stop
+   end if
+end subroutine
+
+subroutine read_line(unit, fmtname, buffer)
+! Read the next line of unit into buffer (see check_read)
+   integer(IK), intent(in) :: unit
+   character(*), intent(in) :: fmtname
+   character(*), intent(out) :: buffer
+   ! Local variables
+   integer(IK) :: stat
+
+   read (unit, '(A)', iostat=stat) buffer
+   call check_read(stat, fmtname)
+end subroutine
+
+subroutine find_line_containing(unit, fmtname, marker, buffer)
+! Read lines of unit until one that contains marker, and return that line
+! in buffer. Running out of lines is a format error (see check_read).
+   integer(IK), intent(in) :: unit
+   character(*), intent(in) :: fmtname, marker
+   character(*), intent(out) :: buffer
+
+   do
+      call read_line(unit, fmtname, buffer)
+      if (index(buffer, marker) > 0) exit
+   end do
+end subroutine
+
+subroutine find_exact_line(unit, fmtname, marker)
+! Read lines of unit up to one that is marker (trailing blanks ignored).
+! Running out of lines is a format error (see check_read).
+   integer(IK), intent(in) :: unit
+   character(*), intent(in) :: fmtname, marker
+   ! Local variables
+   character(LINE_LEN) :: buffer
+
+   do
+      call read_line(unit, fmtname, buffer)
+      if (trim(buffer) == marker) exit
+   end do
+end subroutine
+
+subroutine check_atom_count(n_atoms)
+! Stop when a file declares no atoms
+   integer(IK), intent(in) :: n_atoms
+
+   if (n_atoms <= 0) then
+      write (stderr, '(A)') 'File contains no atoms'
+      stop
+   end if
+end subroutine
+
+subroutine set_atom(atom, label, coords, is_dummy)
+! Element, group and coordinates of an atom from its label (see
+! parse_label). The group is only kept with useatomlabel_flag and is 0
+! otherwise. is_dummy is true for the dummy symbol X.
+   type(atom_t), intent(out) :: atom
+   character(*), intent(in) :: label
+   real(RK), intent(in) :: coords(3)
+   logical(LK), intent(out) :: is_dummy
+   ! Local variables
+   integer(IK) :: elnum, group
+
+   call parse_label(label, elnum, group, is_dummy)
+   atom%elnum = elnum
+   atom%group = 0
+   atom%coords = coords
+   if (useatomlabel_flag) then
+      atom%group = group
+   end if
+end subroutine
+
+subroutine set_sdf_bond(bond, atomidx1, atomidx2, number, is_bond)
+! Bond of a MOL/SDF bond block entry (V2000 or V3000) with bond type number
+! number. Entries that are not bonds (see is_sdf_nonbond) are marked with
+! is_bond false, to be dropped; a bond type number that is not valid stops.
+   type(bond_t), intent(inout) :: bond
+   integer(IK), intent(in) :: atomidx1, atomidx2, number
+   logical(LK), intent(out) :: is_bond
+
+   bond%atomidx1 = atomidx1
+   bond%atomidx2 = atomidx2
+   is_bond = .not. is_sdf_nonbond(number)
+   if (is_bond) then
+      bond%bondtype = sdf_bondtype(number)
+      if (bond%bondtype < 0) then
+         write (stderr, '(A)') 'Invalid MOL/SDF bond type'
+         stop
+      end if
+   end if
+end subroutine
+
 subroutine read_file(unit, in_format, title, atoms, bonds)
    integer(IK), intent(in) :: unit
    character(*), intent(in) :: in_format
@@ -285,53 +385,31 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    type(atom_t), dimension(:), allocatable, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
+   character(*), parameter :: FMTNAME = 'XYZ'
    character(WORD_LEN) :: label
    character(LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy
    logical(LK), dimension(0) :: is_bond
-   integer(IK) :: elnum, group
    integer(IK) :: i, n_atoms, stat
    real(RK) :: coords(3)
 
    ! Read number of atoms
    read (unit, *, iostat=stat) n_atoms
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid XYZ format'
-      stop
-   end if
-
-   ! Check for empty file
-   if (n_atoms <= 0) then
-      write (stderr, '(A)') 'File contains no atoms'
-      stop
-   end if
+   call check_read(stat, FMTNAME)
+   call check_atom_count(n_atoms)
 
    allocate (atoms(n_atoms))
    allocate (is_dummy(n_atoms))
    allocate (bonds(0))
 
    ! Read title line
-   read (unit,'(A)',iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid XYZ format'
-      stop
-   end if
+   call read_line(unit, FMTNAME, buffer)
    title = trim(buffer)
 
    do i = 1, n_atoms
       read (unit,*,iostat=stat) label, coords
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid XYZ format'
-         stop
-      end if
-
-      call parse_label(label, elnum, group, is_dummy(i))
-      atoms(i)%elnum = elnum
-      atoms(i)%group = 0
-      atoms(i)%coords = coords
-      if (useatomlabel_flag) then
-         atoms(i)%group = group
-      end if
+      call check_read(stat, FMTNAME)
+      call set_atom(atoms(i), label, coords, is_dummy(i))
    end do
 
    call drop_dummies('XYZ file', atoms, is_dummy, bonds, is_bond)
@@ -343,36 +421,18 @@ subroutine read_file_mol(unit, title, atoms, bonds)
    type(atom_t), dimension(:), allocatable, target, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
+   character(*), parameter :: FMTNAME = 'MOL'
    character(LINE_LEN) :: buffer
    logical(LK) :: is_v3000
-   integer(IK) :: stat
 
    ! Read header block (3 lines)
-   read (unit, '(A)', iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL format'
-      stop
-   end if
+   call read_line(unit, FMTNAME, buffer)
    title = trim(buffer)
-
-   read (unit, '(A)', iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL format'
-      stop
-   end if
-
-   read (unit, '(A)', iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL format'
-      stop
-   end if
+   call read_line(unit, FMTNAME, buffer)
+   call read_line(unit, FMTNAME, buffer)
 
    ! Read counts line and determine format version
-   read (unit, '(A)', iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL format'
-      stop
-   end if
+   call read_line(unit, FMTNAME, buffer)
 
    ! Check if this is V3000 format
    is_v3000 = index(buffer, 'V3000') > 0
@@ -419,103 +479,41 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    type(atom_t), dimension(:), allocatable, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
+   character(*), parameter :: FMTNAME = 'MOL/SDF'
    real(RK) :: coords(3)
    character(WORD_LEN) :: label
    character(LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
-   integer(IK) :: elnum, group
    integer(IK) :: atomidx1, atomidx2, bondtype
    integer(IK) :: n_atoms, n_bonds, stat, i
 
-   ! Parse counts from V2000 format
-   read (counts_line(1:3), '(I3)', iostat=stat) n_atoms
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL/SDF format'
-      stop
-   end if
-   read (counts_line(4:6), '(I3)', iostat=stat) n_bonds
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL/SDF format'
-      stop
-   end if
-
-   ! Check for empty molecule
-   if (n_atoms <= 0) then
-      write (stderr, '(A)') 'File contains no atoms'
-      stop
-   end if
+   ! Parse counts from V2000 format (two I3 fields)
+   read (counts_line(1:6), '(2I3)', iostat=stat) n_atoms, n_bonds
+   call check_read(stat, FMTNAME)
+   call check_atom_count(n_atoms)
 
    allocate (atoms(n_atoms))
    allocate (is_dummy(n_atoms))
-   ! Read atom block
+   ! Read atom block (coordinates in three F10.4 fields, symbol in 32:34)
    do i = 1, n_atoms
-      read (unit,'(A)',iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(1:10), '(F10.4)', iostat=stat) coords(1)
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(11:20), '(F10.4)', iostat=stat) coords(2)
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(21:30), '(F10.4)', iostat=stat) coords(3)
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
+      call read_line(unit, FMTNAME, buffer)
+      read (buffer(1:30), '(3F10.4)', iostat=stat) coords
+      call check_read(stat, FMTNAME)
 
       label = adjustl(buffer(32:34))
-      call parse_label(label, elnum, group, is_dummy(i))
-      atoms(i)%elnum = elnum
-      atoms(i)%group = 0
-      atoms(i)%coords = coords
-      if (useatomlabel_flag) then
-         atoms(i)%group = group
-      end if
+      call set_atom(atoms(i), label, coords, is_dummy(i))
    end do
 
-   ! Read bond block
+   ! Read bond block (atoms and bond type number in three I3 fields)
    allocate (bonds(n_bonds))
    allocate (is_bond(n_bonds))
    do i = 1, n_bonds
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(1:3), '(I3)', iostat=stat) atomidx1
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(4:6), '(I3)', iostat=stat) atomidx2
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      read (buffer(7:9), '(I3)', iostat=stat) bondtype
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
+      call read_line(unit, FMTNAME, buffer)
+      read (buffer(1:9), '(3I3)', iostat=stat) atomidx1, atomidx2, bondtype
+      call check_read(stat, FMTNAME)
 
-      bonds(i)%atomidx1 = atomidx1
-      bonds(i)%atomidx2 = atomidx2
       ! Entries that are not bonds are dropped
-      is_bond(i) = .not. is_sdf_nonbond(bondtype)
-      if (is_bond(i)) then
-         bonds(i)%bondtype = sdf_bondtype(bondtype)
-         if (bonds(i)%bondtype < 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF bond type'
-            stop
-         end if
-      end if
+      call set_sdf_bond(bonds(i), atomidx1, atomidx2, bondtype, is_bond(i))
    end do
 
    call drop_dummies('MOL/SDF file', atoms, is_dummy, bonds, is_bond)
@@ -527,157 +525,71 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    type(atom_t), dimension(:), allocatable, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
+   character(*), parameter :: FMTNAME = 'MOL/SDF'
    character(LINE_LEN) :: buffer
+   ! Index field of an atom or bond line, read and discarded. It must not be
+   ! read into buffer, which is the internal file being read.
+   character(LINE_LEN) :: entry_id
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
-   integer(IK) :: elnum, group
    real(RK) :: coords(3)
    integer(IK) :: n_atoms, n_bonds, stat, i, pos
    integer(IK) :: bondtype, atomidx1, atomidx2
    character(3) :: label
 
    ! Find BEGIN CTAB
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      if (index(buffer, 'BEGIN CTAB') > 0) exit
-   end do
+   call find_line_containing(unit, FMTNAME, 'BEGIN CTAB', buffer)
 
    ! Find COUNTS line in V3000 format
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      if (index(buffer, 'COUNTS') > 0) then
-         ! Parse: M  V30 COUNTS n_atoms n_bonds ...
-         pos = index(buffer, 'COUNTS')
-         read (buffer(pos+6:), *, iostat=stat) n_atoms, n_bonds
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF format'
-            stop
-         end if
-         exit
-      end if
-   end do
-
-   ! Check for empty molecule
-   if (n_atoms <= 0) then
-      write (stderr, '(A)') 'File contains no atoms'
-      stop
-   end if
+   ! Parse: M  V30 COUNTS n_atoms n_bonds ...
+   call find_line_containing(unit, FMTNAME, 'COUNTS', buffer)
+   pos = index(buffer, 'COUNTS')
+   read (buffer(pos+6:), *, iostat=stat) n_atoms, n_bonds
+   call check_read(stat, FMTNAME)
+   call check_atom_count(n_atoms)
 
    allocate (atoms(n_atoms))
    allocate (is_dummy(n_atoms))
 
    ! Find BEGIN ATOM
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      if (index(buffer, 'BEGIN ATOM') > 0) exit
-   end do
+   call find_line_containing(unit, FMTNAME, 'BEGIN ATOM', buffer)
 
    ! Read atoms in V3000 format
    ! Format: M  V30 atom_id element_symbol x y z charge ...
    do i = 1, n_atoms
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
+      call read_line(unit, FMTNAME, buffer)
       pos = index(buffer, 'V30')
-      read (buffer(pos+3:), *, iostat=stat) buffer, label, coords
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-
-      call parse_label(label, elnum, group, is_dummy(i))
-      atoms(i)%elnum = elnum
-      atoms(i)%group = 0
-      atoms(i)%coords = coords
-      if (useatomlabel_flag) then
-         atoms(i)%group = group
-      end if
+      read (buffer(pos+3:), *, iostat=stat) entry_id, label, coords
+      call check_read(stat, FMTNAME)
+      call set_atom(atoms(i), label, coords, is_dummy(i))
    end do
 
    ! Find END ATOM
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      if (index(buffer, 'END ATOM') > 0) exit
-   end do
+   call find_line_containing(unit, FMTNAME, 'END ATOM', buffer)
 
    allocate (bonds(n_bonds))
    allocate (is_bond(n_bonds))
    if (n_bonds > 0) then
       ! Find BEGIN BOND
-      do
-         read (unit, '(A)', iostat=stat) buffer
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF format'
-            stop
-         end if
-         if (index(buffer, 'BEGIN BOND') > 0) exit
-      end do
+      call find_line_containing(unit, FMTNAME, 'BEGIN BOND', buffer)
 
       ! Read bonds in V3000 format
       ! Format: M  V30 bond_id type atom1 atom2 ...
       do i = 1, n_bonds
-         read (unit, '(A)', iostat=stat) buffer
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF format'
-            stop
-         end if
+         call read_line(unit, FMTNAME, buffer)
          pos = index(buffer, 'V30')
-         read (buffer(pos+3:), *, iostat=stat) buffer, bondtype, atomidx1, atomidx2
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF format'
-            stop
-         end if
+         read (buffer(pos+3:), *, iostat=stat) entry_id, bondtype, atomidx1, atomidx2
+         call check_read(stat, FMTNAME)
 
-         bonds(i)%atomidx1 = atomidx1
-         bonds(i)%atomidx2 = atomidx2
          ! Entries that are not bonds are dropped
-         is_bond(i) = .not. is_sdf_nonbond(bondtype)
-         if (is_bond(i)) then
-            bonds(i)%bondtype = sdf_bondtype(bondtype)
-            if (bonds(i)%bondtype < 0) then
-               write (stderr, '(A)') 'Invalid MOL/SDF bond type'
-               stop
-            end if
-         end if
+         call set_sdf_bond(bonds(i), atomidx1, atomidx2, bondtype, is_bond(i))
       end do
 
       ! Find END BOND
-      do
-         read (unit, '(A)', iostat=stat) buffer
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL/SDF format'
-            stop
-         end if
-         if (index(buffer, 'END BOND') > 0) exit
-      end do
+      call find_line_containing(unit, FMTNAME, 'END BOND', buffer)
    end if
 
    ! Find END CTAB
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF format'
-         stop
-      end if
-      if (index(buffer, 'END CTAB') > 0) exit
-   end do
+   call find_line_containing(unit, FMTNAME, 'END CTAB', buffer)
 
    call drop_dummies('MOL/SDF file', atoms, is_dummy, bonds, is_bond)
 end subroutine
@@ -688,81 +600,47 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    type(atom_t), dimension(:), allocatable, target, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
+   character(*), parameter :: FMTNAME = 'MOL2'
    real(RK) :: coords(3)
    character(WORD_LEN) :: label, typestr
    character(LINE_LEN) :: buffer
    character(:), allocatable :: token
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
-   integer(IK) :: elnum, group
    integer(IK) :: n_atoms, n_bonds, stat
    integer(IK) :: i, j, pos, atomidx1, atomidx2
 
    ! Find @<TRIPOS>MOLECULE section
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL2 format'
-         stop
-      end if
-      if (trim(buffer) == '@<TRIPOS>MOLECULE') exit
-   end do
+   call find_exact_line(unit, FMTNAME, '@<TRIPOS>MOLECULE')
 
    ! Read molecule name
-   read (unit, '(A)', iostat=stat) buffer
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL2 format'
-      stop
-   end if
+   call read_line(unit, FMTNAME, buffer)
    title = trim(buffer)
 
    ! Read counts line
    read (unit, *, iostat=stat) n_atoms, n_bonds
-   if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid MOL2 format'
-      stop
-   end if
-
-   ! Check for empty file
-   if (n_atoms <= 0) then
-      write (stderr, '(A)') 'File contains no atoms'
-      stop
-   end if
+   call check_read(stat, FMTNAME)
+   call check_atom_count(n_atoms)
 
    allocate (atoms(n_atoms))
    allocate (is_dummy(n_atoms))
 
    ! Find @<TRIPOS>ATOM section
-   do
-      read (unit, '(A)', iostat=stat) buffer
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL2 format'
-         stop
-      end if
-      if (trim(buffer) == '@<TRIPOS>ATOM') exit
-   end do
+   call find_exact_line(unit, FMTNAME, '@<TRIPOS>ATOM')
 
    ! Read atom section
    ! Format: atom_id atom_name x y z typestr [subst_id subst_name charge]
    do i = 1, n_atoms
       read (unit,*,iostat=stat) buffer, label, coords, typestr
-      if (stat /= 0) then
-         write (stderr, '(A)') 'Invalid MOL2 format'
-         stop
-      end if
+      call check_read(stat, FMTNAME)
 
-      atoms(i)%elnum = 0
-      atoms(i)%group = 0
-      atoms(i)%coords = coords
       ! Atoms of SYBYL type Du are dummy atoms, whatever their name
       if (lowercase(trim(adjustl(typestr))) == 'du') then
          is_dummy(i) = .TRUE.
-         cycle
-      end if
-
-      call parse_label(label, elnum, group, is_dummy(i))
-      atoms(i)%elnum = elnum
-      if (useatomlabel_flag) then
-         atoms(i)%group = group
+         atoms(i)%elnum = 0
+         atoms(i)%group = 0
+         atoms(i)%coords = coords
+      else
+         call set_atom(atoms(i), label, coords, is_dummy(i))
       end if
    end do
 
@@ -771,45 +649,32 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    allocate (is_bond(n_bonds))
    if (n_bonds > 0) then
       ! Find @<TRIPOS>BOND section
-      do
-         read (unit, '(A)', iostat=stat) buffer
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL2 format'
-            stop
-         end if
-         if (trim(buffer) == '@<TRIPOS>BOND') exit
-      end do
+      call find_exact_line(unit, FMTNAME, '@<TRIPOS>BOND')
 
       ! Read bond section
       ! Format: bond_id origin_atom_id target_atom_id typestr [status_bits]
       ! The line is split into tokens by hand, because list-directed input
       ! would end the bond type at a slash or a comma (e.g. 3/2).
       do i = 1, n_bonds
-         read (unit, '(A)', iostat=stat) buffer
-         if (stat /= 0) then
-            write (stderr, '(A)') 'Invalid MOL2 format'
-            stop
-         end if
+         call read_line(unit, FMTNAME, buffer)
 
          pos = 1
          do j = 1, 4
             token = next_token(buffer, pos)
             if (len(token) == 0) then
-               write (stderr, '(A)') 'Invalid MOL2 format'
-               stop
+               stat = 1  ! missing field
+            else
+               stat = 0
+               select case (j)
+               case (2)
+                  read (token, *, iostat=stat) atomidx1
+               case (3)
+                  read (token, *, iostat=stat) atomidx2
+               case (4)
+                  typestr = token
+               end select
             end if
-            select case (j)
-            case (2)
-               read (token, *, iostat=stat) atomidx1
-            case (3)
-               read (token, *, iostat=stat) atomidx2
-            case (4)
-               typestr = token
-            end select
-            if (stat /= 0) then
-               write (stderr, '(A)') 'Invalid MOL2 format'
-               stop
-            end if
+            call check_read(stat, FMTNAME)
          end do
 
          bonds(i)%atomidx1 = atomidx1
