@@ -48,11 +48,11 @@ public print_assignment_tree_array
 
 ! Part of the HNA partition tree
 type, public :: part_item_t
-   ! Children: parts(first_child_idx : first_child_idx+n_children-1)
-   integer(IK) :: first_child_idx, n_children
+   ! Children: parts(first_child_idx : first_child_idx+n_child-1)
+   integer(IK) :: first_child_idx, n_child
    ! Atoms of the part, at the same positions for both molecules:
-   ! atomidcs1(items_offset+1 : items_offset+n_items) and atomidcs2(same)
-   integer(IK) :: items_offset, n_items
+   ! atomidcs1(items_offset+1 : items_offset+n_item) and atomidcs2(same)
+   integer(IK) :: items_offset, n_item
    ! Signature, sorted (see refinement::hna_signature): signature(:signature_size)
    integer(IK) :: signature(MAX_COORDNUM)
    integer(IK) :: signature_size
@@ -100,7 +100,7 @@ type, public :: array_trees_t
    type(adjc_t), allocatable :: adjcs1(:)
    type(adjc_t), allocatable :: adjcs2(:)
    ! Number of atoms of each molecule (they are equal)
-   integer(IK) :: n_atoms
+   integer(IK) :: n_atom
    ! Assignment tree statistics (Table 1 of the paper): number of complete
    ! assignments (product of branch possibilities) and sum of partial
    ! combinations evaluated by the local search
@@ -118,11 +118,11 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    type(assignment_node_t), pointer, intent(in) :: assignment_tree
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(array_trees_t), intent(out) :: cache_arrays
-   integer(IK) :: n_items1, n_items2, n_nodes, n_links, n_partrefs
+   integer(IK) :: n_item1, n_item2, n_node, n_link, n_partref
    integer(IK) :: item_idx, node_idx, partref_idx, link_idx
 
    if (DEBUG_TESTS) then
-      ! Both molecules are indexed up to n_atoms
+      ! Both molecules are indexed up to n_atom
       if (size(adjcs1) /= size(adjcs2)) then
          error stop 'cache_trees: the molecules have different numbers of atoms'
       end if
@@ -130,19 +130,19 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
 
    cache_arrays%adjcs1 = adjcs1
    cache_arrays%adjcs2 = adjcs2
-   cache_arrays%n_atoms = size(adjcs1)
+   cache_arrays%n_atom = size(adjcs1)
 
    ! Partition tree. Every atom segment and part is written by the
    ! conversion. Parts keep the indices they got when created.
-   n_items1 = 0
-   n_items2 = 0
-   call count_part_items(partition_tree, n_items1, n_items2)
-   allocate(cache_arrays%atomidcs1(n_items1))
-   allocate(cache_arrays%atomidcs2(n_items2))
+   n_item1 = 0
+   n_item2 = 0
+   call count_part_items(partition_tree, n_item1, n_item2)
+   allocate(cache_arrays%atomidcs1(n_item1))
+   allocate(cache_arrays%atomidcs2(n_item2))
    allocate(cache_arrays%parts(partition_tree%total_parts))
 
    ! Mark every part as not converted (see check_cache_arrays)
-   if (DEBUG_TESTS) cache_arrays%parts(:)%n_children = -1
+   if (DEBUG_TESTS) cache_arrays%parts(:)%n_child = -1
 
    item_idx = 0
    call convert_parts_recurse(partition_tree, cache_arrays, item_idx)
@@ -150,15 +150,15 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    ! Assignment tree. Nodes, links and part references are numbered in the
    ! order the conversion visits them, and every one is written; the vertex
    ! directories must start empty.
-   n_nodes = 0
-   n_links = 0
-   n_partrefs = 0
-   call count_assignment_tree(assignment_tree, n_nodes, n_links, n_partrefs)
-   allocate(cache_arrays%links(n_links))
-   allocate(cache_arrays%nodes(n_nodes))
-   allocate(cache_arrays%partref_entries(n_partrefs))
-   allocate(cache_arrays%itemdir1_entries(cache_arrays%n_atoms, n_links))
-   allocate(cache_arrays%itemdir2_entries(cache_arrays%n_atoms, n_links))
+   n_node = 0
+   n_link = 0
+   n_partref = 0
+   call count_assignment_tree(assignment_tree, n_node, n_link, n_partref)
+   allocate(cache_arrays%links(n_link))
+   allocate(cache_arrays%nodes(n_node))
+   allocate(cache_arrays%partref_entries(n_partref))
+   allocate(cache_arrays%itemdir1_entries(cache_arrays%n_atom, n_link))
+   allocate(cache_arrays%itemdir2_entries(cache_arrays%n_atom, n_link))
 
    cache_arrays%itemdir1_entries = 0
    cache_arrays%itemdir2_entries = 0
@@ -174,43 +174,43 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    end if
 end subroutine
 
-recursive subroutine count_part_items(part, n_items1, n_items2)
-! Add the atoms of each molecule in part and its subtree to n_items1 and
-! n_items2
+recursive subroutine count_part_items(part, n_item1, n_item2)
+! Add the atoms of each molecule in part and its subtree to n_item1 and
+! n_item2
    type(partition_node_t), pointer, intent(in) :: part
-   integer(IK), intent(inout) :: n_items1, n_items2
+   integer(IK), intent(inout) :: n_item1, n_item2
    type(partition_node_t), pointer :: child_part
 
-   n_items1 = n_items1 + part%n_items1
-   n_items2 = n_items2 + part%n_items2
+   n_item1 = n_item1 + part%n_item1
+   n_item2 = n_item2 + part%n_item2
 
    child_part => part%first_child_part
    do while (associated(child_part))
-      call count_part_items(child_part, n_items1, n_items2)
+      call count_part_items(child_part, n_item1, n_item2)
       child_part => child_part%next_sibling_part
    end do
 end subroutine
 
-recursive subroutine count_assignment_tree(node, n_nodes, n_links, n_partrefs)
+recursive subroutine count_assignment_tree(node, n_node, n_link, n_partref)
 ! Add the nodes, links and part references of the subtree of node to
-! n_nodes, n_links and n_partrefs
+! n_node, n_link and n_partref
    type(assignment_node_t), pointer, intent(in) :: node
-   integer(IK), intent(inout) :: n_nodes, n_links, n_partrefs
+   integer(IK), intent(inout) :: n_node, n_link, n_partref
    type(assignment_node_t), pointer :: child_node
    type(node_link_t), pointer :: link
 
-   n_nodes = n_nodes + 1
-   n_links = n_links + node%n_links
+   n_node = n_node + 1
+   n_link = n_link + node%n_link
 
    link => node%first_link
    do while (associated(link))
-      n_partrefs = n_partrefs + link%parts%n_parts
+      n_partref = n_partref + link%parts%n_part
       link => link%next_link
    end do
 
    child_node => node%first_child
    do while (associated(child_node))
-      call count_assignment_tree(child_node, n_nodes, n_links, n_partrefs)
+      call count_assignment_tree(child_node, n_node, n_link, n_partref)
       child_node => child_node%next_sibling
    end do
 end subroutine
@@ -231,7 +231,7 @@ subroutine check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partre
       error stop 'cache_trees: the counted sizes do not match the converted entries'
    end if
 
-   if (any(cache_arrays%parts(:)%n_children < 0)) then
+   if (any(cache_arrays%parts(:)%n_child < 0)) then
       error stop 'cache_trees: some part was not converted'
    end if
 
@@ -248,25 +248,25 @@ subroutine check_children_cover(cache_arrays, atomidcs)
 ! atom is found in one of them.
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), dimension(:), intent(in) :: atomidcs
-   integer(IK) :: owner(cache_arrays%n_atoms)
+   integer(IK) :: owner(cache_arrays%n_atom)
    integer(IK) :: part_idx, child_idx, atom, n_found, i, k
 
    owner = 1
    do part_idx = 1, size(cache_arrays%parts)
-      if (cache_arrays%parts(part_idx)%n_children == 0) cycle
+      if (cache_arrays%parts(part_idx)%n_child == 0) cycle
 
       if (part_idx /= 1) then
-         do i = 1, cache_arrays%parts(part_idx)%n_items
+         do i = 1, cache_arrays%parts(part_idx)%n_item
             owner(atomidcs(cache_arrays%parts(part_idx)%items_offset + i)) = part_idx
          end do
       end if
 
       n_found = 0
-      do k = 1, cache_arrays%parts(part_idx)%n_children
+      do k = 1, cache_arrays%parts(part_idx)%n_child
          child_idx = cache_arrays%parts(part_idx)%first_child_idx + k - 1
-         do i = 1, cache_arrays%parts(child_idx)%n_items
+         do i = 1, cache_arrays%parts(child_idx)%n_item
             atom = atomidcs(cache_arrays%parts(child_idx)%items_offset + i)
-            if (atom < 1 .or. atom > cache_arrays%n_atoms) then
+            if (atom < 1 .or. atom > cache_arrays%n_atom) then
                error stop 'cache_trees: atom index out of range'
             end if
             if (owner(atom) /= part_idx) then
@@ -278,9 +278,9 @@ subroutine check_children_cover(cache_arrays, atomidcs)
       end do
 
       if (part_idx == 1) then
-         if (n_found /= cache_arrays%n_atoms) error stop 'cache_trees: the root children do not hold every atom'
+         if (n_found /= cache_arrays%n_atom) error stop 'cache_trees: the root children do not hold every atom'
       else
-         if (n_found /= cache_arrays%parts(part_idx)%n_items) error stop 'cache_trees: children lose atoms of their parent'
+         if (n_found /= cache_arrays%parts(part_idx)%n_item) error stop 'cache_trees: children lose atoms of their parent'
       end if
    end do
 end subroutine
@@ -304,10 +304,10 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
          error stop 'convert_parts_recurse: part index out of range'
       end if
       ! Both molecules share the offset and count of the part
-      if (part%n_items1 /= part%n_items2) then
+      if (part%n_item1 /= part%n_item2) then
          error stop 'convert_parts_recurse: uneven part'
       end if
-      if (part%n_items1 == 1 .and. part%n_children /= 0) then
+      if (part%n_item1 == 1 .and. part%n_child /= 0) then
          error stop 'convert_parts_recurse: a single pair was subdivided'
       end if
       ! The searches compare signatures element by element
@@ -316,7 +316,7 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
       end if
    end if
 
-   cache_arrays%parts(part_idx)%n_children = part%n_children
+   cache_arrays%parts(part_idx)%n_child = part%n_child
    if (associated(part%first_child_part)) then
       cache_arrays%parts(part_idx)%first_child_idx = part%first_child_part%global_idx
    else
@@ -325,7 +325,7 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
 
    ! Atom segment after the last used position, the same in both molecules
    cache_arrays%parts(part_idx)%items_offset = item_idx
-   cache_arrays%parts(part_idx)%n_items = part%n_items1
+   cache_arrays%parts(part_idx)%n_item = part%n_item1
 
    ! Entries past signature_size are never read
    cache_arrays%parts(part_idx)%signature_size = size(part%signature)
@@ -347,7 +347,7 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
       item => item%next_item
    end do
 
-   item_idx = item_idx + part%n_items1
+   item_idx = item_idx + part%n_item1
 
    child_part => part%first_child_part
    k = 0
@@ -383,11 +383,11 @@ recursive subroutine convert_nodes_recurse(node, cache_arrays, node_idx, partref
    type(node_link_t), pointer :: link
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: split_part
-   integer(IK) :: this_idx, n_children
+   integer(IK) :: this_idx, n_child
    real(RK) :: child_combinations, child_product
-   integer(IK) :: n_items2
+   integer(IK) :: n_item2
 
-   if (node%n_children == 0) then
+   if (node%n_child == 0) then
       partial_combinations = 1
       total_combinations = 1
    else
@@ -407,18 +407,18 @@ recursive subroutine convert_nodes_recurse(node, cache_arrays, node_idx, partref
             error stop 'convert_nodes_recurse: node without a split part'
          end if
          split_part => node%split_part
-         if (split_part%n_items1 < 2) then
+         if (split_part%n_item1 < 2) then
             error stop 'convert_nodes_recurse: split part with a single pair'
          end if
-         if (split_part%n_children /= 2) then
+         if (split_part%n_child /= 2) then
             error stop 'convert_nodes_recurse: split part without exactly two children'
          end if
-         if (split_part%first_child_part%n_items1 /= 1 .or. &
-             split_part%last_child_part%n_items1 /= split_part%n_items1 - 1) then
+         if (split_part%first_child_part%n_item1 /= 1 .or. &
+             split_part%last_child_part%n_item1 /= split_part%n_item1 - 1) then
             error stop 'convert_nodes_recurse: split part children are not the pair and the rest'
          end if
          ! assign_node_atoms writes the chosen pair to the first link
-         if (node%n_links < 1) then
+         if (node%n_link < 1) then
             error stop 'convert_nodes_recurse: node without links'
          end if
       end if
@@ -452,19 +452,19 @@ recursive subroutine convert_nodes_recurse(node, cache_arrays, node_idx, partref
    cache_arrays%nodes(this_idx)%last_link = link_idx
 
    ! Children: each one takes the next index, then its subtree the following
-   allocate(cache_arrays%nodes(this_idx)%child_indices(node%n_children))
-   n_children = 0
+   allocate(cache_arrays%nodes(this_idx)%child_indices(node%n_child))
+   n_child = 0
    child_node => node%first_child
    do while (associated(child_node))
-      n_children = n_children + 1
-      cache_arrays%nodes(this_idx)%child_indices(n_children) = node_idx + 1
+      n_child = n_child + 1
+      cache_arrays%nodes(this_idx)%child_indices(n_child) = node_idx + 1
       call convert_nodes_recurse(child_node, cache_arrays, node_idx, partref_idx, link_idx, &
                                   child_combinations, child_product)
 
       ! The first atom of molecule 1 is paired with each atom of molecule 2
-      n_items2 = child_node%split_part%n_items2
-      partial_combinations = partial_combinations + (n_items2 * child_combinations)
-      total_combinations = total_combinations * (n_items2 * child_product)
+      n_item2 = child_node%split_part%n_item2
+      partial_combinations = partial_combinations + (n_item2 * child_combinations)
+      total_combinations = total_combinations * (n_item2 * child_product)
 
       child_node => child_node%next_sibling
    end do
@@ -503,15 +503,15 @@ recursive subroutine print_assignment_node_array(atomtypes, cache_arrays, node_i
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), intent(in) :: node_idx, depth
    logical(LK), dimension(:), intent(inout) :: is_last_child
-   integer(IK) :: child_idx, split_part_idx, first_atom_idx, n_children
+   integer(IK) :: child_idx, split_part_idx, first_atom_idx, n_child
    integer(IK) :: i, j
 
-   n_children = size(cache_arrays%nodes(node_idx)%child_indices)
-   do i = 1, n_children
+   n_child = size(cache_arrays%nodes(node_idx)%child_indices)
+   do i = 1, n_child
       child_idx = cache_arrays%nodes(node_idx)%child_indices(i)
 
       ! Tree drawing prefix
-      is_last_child(depth + 1) = (i == n_children)
+      is_last_child(depth + 1) = (i == n_child)
       do j = 1, depth
          if (is_last_child(j)) then
             write(stdout, '(A)', advance='no') "   "
@@ -531,7 +531,7 @@ recursive subroutine print_assignment_node_array(atomtypes, cache_arrays, node_i
       first_atom_idx = cache_arrays%atomidcs1(cache_arrays%parts(split_part_idx)%items_offset+1)
       write(stdout, '(A,"*",I0)') &
          trim(atomic_symbols(atomtypes%parts(atomtypes%itemdir1(first_atom_idx))%elnum)), &
-         cache_arrays%parts(split_part_idx)%n_items
+         cache_arrays%parts(split_part_idx)%n_item
 
       call print_assignment_node_array(atomtypes, cache_arrays, child_idx, depth + 1, is_last_child)
    end do

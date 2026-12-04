@@ -91,21 +91,21 @@ cdef extern from "molalign.h":
     const double MOLALIGN_BOND_TOL_DEFAULT
 
     void ato_rmsd(
-        int n_atoms1, const int *atom_data1, const double *coords1,
-        int n_atoms2, const int *atom_data2, const double *coords2,
+        int n_atom1, const int *atom_data1, const double *coords1,
+        int n_atom2, const int *atom_data2, const double *coords2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag,
         bint printstats_flag, bint random_flag,
         bint prune_flag, double prune_tol, int min_freq, int max_trials,
         int max_records,
         double *rmsd_list, int *mapping_list,
-        double *transform_list, int *n_records, int *error_code)
+        double *transform_list, int *n_record, int *error_code)
 
     void confo_rmsd(
-        int n_atoms1, const int *atom_data1, const double *coords1,
-        int n_bonds1, const int *bond_data1,
-        int n_atoms2, const int *atom_data2, const double *coords2,
-        int n_bonds2, const int *bond_data2,
+        int n_atom1, const int *atom_data1, const double *coords1,
+        int n_bond1, const int *bond_data1,
+        int n_atom2, const int *atom_data2, const double *coords2,
+        int n_bond2, const int *bond_data2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag, bint rebond_flag, double bond_tol,
         bint usebondtype_flag,
@@ -113,7 +113,7 @@ cdef extern from "molalign.h":
         int min_freq, int max_trials, int max_frags,
         int max_records,
         double *rmsd_list, int *mapping_list,
-        double *transform_list, int *n_records, int *error_code)
+        double *transform_list, int *n_record, int *error_code)
 
 
 # Default bond detection tolerance (Angstrom) of rebond=True, taken from
@@ -205,16 +205,16 @@ cdef _raise_on_error(int err, str func_name):
         )
 
 
-cdef int _alloc_buffers(int max_records, int n_atoms,
+cdef int _alloc_buffers(int max_records, int n_atom,
                          double **rmsd_list, int **mapping_list,
                          double **transform_list) except -1:
     """
-    Allocate the three output buffers for max_records records of n_atoms
+    Allocate the three output buffers for max_records records of n_atom
     mapping entries. Returns 0; on failure frees any allocated buffer and
     raises MemoryError.
     """
     rmsd_list[0]      = <double *>malloc(max_records * sizeof(double))
-    mapping_list[0]  = <int *>malloc(max_records * n_atoms * sizeof(int))
+    mapping_list[0]  = <int *>malloc(max_records * n_atom * sizeof(int))
     transform_list[0] = <double *>malloc(max_records * 16 * sizeof(double))
 
     if rmsd_list[0] == NULL or mapping_list[0] == NULL or transform_list[0] == NULL:
@@ -226,17 +226,17 @@ cdef int _alloc_buffers(int max_records, int n_atoms,
 
 
 cdef _pack_outputs(double *rmsd_list, int *mapping_list, double *transform_list,
-                    int n_atoms, int n_records):
-    """Copy the first n_records records of the C buffers into numpy arrays."""
-    rmsd = np.array([rmsd_list[i] for i in range(n_records)], dtype=np.float64)
+                    int n_atom, int n_record):
+    """Copy the first n_record records of the C buffers into numpy arrays."""
+    rmsd = np.array([rmsd_list[i] for i in range(n_record)], dtype=np.float64)
 
-    mapping = np.empty((n_records, n_atoms), dtype=np.int32)
-    for r in range(n_records):
-        for a in range(n_atoms):
-            mapping[r, a] = mapping_list[r * n_atoms + a]
+    mapping = np.empty((n_record, n_atom), dtype=np.int32)
+    for r in range(n_record):
+        for a in range(n_atom):
+            mapping[r, a] = mapping_list[r * n_atom + a]
 
-    transform = np.empty((n_records, 4, 4), dtype=np.float64)
-    for r in range(n_records):
+    transform = np.empty((n_record, 4, 4), dtype=np.float64)
+    for r in range(n_record):
         for a in range(16):
             transform[r, a // 4, a % 4] = transform_list[r * 16 + a]
 
@@ -292,18 +292,18 @@ def _ato_rmsd(
 
     Returns
     -------
-    rmsd : float64 ndarray, shape (n_records,)
+    rmsd : float64 ndarray, shape (n_record,)
         RMSD of each returned candidate solution, best first.
-    mapping : int32 ndarray, shape (n_records, n_padding) — 0-based
-        ``n_padding = max(n_atoms1, n_atoms2)``; same padding convention as
+    mapping : int32 ndarray, shape (n_record, n_padding) — 0-based
+        ``n_padding = max(n_atom1, n_atom2)``; same padding convention as
         ``confo_rmsd``. Sizes can only differ when ``heavy_flag=True``.
-    transform : float64 ndarray, shape (n_records, 4, 4)
+    transform : float64 ndarray, shape (n_record, 4, 4)
         Homogeneous matrices mapping the input coordinates of molecule 2 to
         the molecule-1 frame. With ``mirror_flag=True`` the 3x3 block
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_records`` (<= max_records) is however many distinct solutions the
+    ``n_record`` (<= max_records) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
@@ -325,7 +325,7 @@ def _ato_rmsd(
             raise ValueError("prune_tol is required when prune_flag=True")
         c_prune_tol = <double>prune_tol
 
-    cdef int    n_records = 0
+    cdef int    n_record = 0
     cdef int    err         = 0
 
     cdef double *rmsd_list
@@ -347,13 +347,13 @@ def _ato_rmsd(
             prune_flag, c_prune_tol, min_freq, max_trials,
             max_records,
             rmsd_list, mapping_list,
-            transform_list, &n_records, &err,
+            transform_list, &n_record, &err,
         )
 
         _raise_on_error(err, "ato_rmsd")
 
         rmsd, mapping, transform = _pack_outputs(
-            rmsd_list, mapping_list, transform_list, n_padding, n_records
+            rmsd_list, mapping_list, transform_list, n_padding, n_record
         )
     finally:
         free(rmsd_list)
@@ -444,22 +444,22 @@ def _confo_rmsd(
 
     Returns
     -------
-    rmsd : float64 ndarray, shape (n_records,)
+    rmsd : float64 ndarray, shape (n_record,)
         RMSD of each returned candidate solution, best first.
-    mapping : int32 ndarray, shape (n_records, n_padding) — 0-based
-        ``n_padding = max(n_atoms1, n_atoms2)``. Each row is a permutation of
+    mapping : int32 ndarray, shape (n_record, n_padding) — 0-based
+        ``n_padding = max(n_atom1, n_atom2)``. Each row is a permutation of
         ``0..n_padding-1``; entry ``j`` is the atom of molecule 2 placed on line
         ``j`` of molecule 1. The smaller molecule is padded with padding
-        atoms appended after its real atoms: values ``>= n_atoms2`` denote
-        padding atoms of molecule 2, and entries ``j >= n_atoms1`` hold the extra
+        atoms appended after its real atoms: values ``>= n_atom2`` denote
+        padding atoms of molecule 2, and entries ``j >= n_atom1`` hold the extra
         atoms of molecule 2. Sizes can only differ when ``heavy_flag=True``.
-    transform : float64 ndarray, shape (n_records, 4, 4)
+    transform : float64 ndarray, shape (n_record, 4, 4)
         Homogeneous matrices mapping the input coordinates of molecule 2 to
         the molecule-1 frame. With ``mirror_flag=True`` the 3x3 block
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_records`` (<= max_records) is however many distinct solutions the
+    ``n_record`` (<= max_records) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
@@ -489,7 +489,7 @@ def _confo_rmsd(
     # bond_tol is only used when rebond_flag=True; None means the default
     cdef double c_bond_tol = _bond_tol_value(bond_tol)
 
-    cdef int    n_records = 0
+    cdef int    n_record = 0
     cdef int    err         = 0
 
     cdef double *rmsd_list
@@ -516,13 +516,13 @@ def _confo_rmsd(
             min_freq, max_trials, max_frags,
             max_records,
             rmsd_list, mapping_list,
-            transform_list, &n_records, &err,
+            transform_list, &n_record, &err,
         )
 
         _raise_on_error(err, "confo_rmsd")
 
         rmsd, mapping, transform = _pack_outputs(
-            rmsd_list, mapping_list, transform_list, n_padding, n_records
+            rmsd_list, mapping_list, transform_list, n_padding, n_record
         )
     finally:
         free(rmsd_list)
@@ -553,7 +553,7 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # Element symbol <-> atomic number table
 #
-# Mirrors atomic_symbols(1:n_elems) in chemdata.f90, so index i is element
+# Mirrors atomic_symbols(1:n_elem) in chemdata.f90, so index i is element
 # number i of the Fortran core; entry 104 ("LJ") is the Lennard-Jones
 # placeholder. Entry 0 ("X") is not an element: there is no dummy element,
 # and "X" is only the symbol given to padding atoms (see
@@ -1048,16 +1048,16 @@ class Molecule(object):
         return self._name
 
     @property
-    def n_atoms(self):
+    def n_atom(self):
         return self._atom_data.shape[0]
 
     @property
-    def n_bonds(self):
+    def n_bond(self):
         return self._bond_data.shape[0]
 
     @property
     def has_bonds(self):
-        return self.n_bonds > 0
+        return self.n_bond > 0
 
     @property
     def atom_data(self):
@@ -1081,7 +1081,7 @@ class Molecule(object):
         return self._bond_source
 
     def __len__(self):
-        return self.n_atoms
+        return self.n_atom
 
     # -- output -------------------------------------------------------------
 
@@ -1283,6 +1283,6 @@ class Molecule(object):
         return _make_results(rmsd_vals, maps, tfs, max_records)
 
     def __repr__(self):
-        return "Molecule(name={!r}, n_atoms={}, n_bonds={})".format(
-            self._name, self.n_atoms, self.n_bonds
+        return "Molecule(name={!r}, n_atom={}, n_bond={})".format(
+            self._name, self.n_atom, self.n_bond
         )

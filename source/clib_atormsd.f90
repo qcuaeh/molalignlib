@@ -18,25 +18,25 @@ module clib_atormsd
 contains
 
 subroutine ato_rmsd(                                        &
-      c_n_atoms1,  c_atom_data1,  c_coords1,                            &
-      c_n_atoms2,  c_atom_data2,  c_coords2,                            &
+      c_n_atom1,  c_atom_data1,  c_coords1,                            &
+      c_n_atom2,  c_atom_data2,  c_coords2,                            &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,         &
       c_mirror_flag, c_useatomlabel_flag,                               &
       c_printstats_flag, c_random_flag,                                   &
       c_prune_flag, c_prune_tol, c_min_freq, c_max_trials,         &
       c_max_records,                                                   &
       c_rmsd_list, c_mapping_list,                                       &
-      c_transform_list, c_n_records, c_error_code)                  &
+      c_transform_list, c_n_record, c_error_code)                  &
       bind(C, name="ato_rmsd")
 ! C-callable RMSD between atom clusters (see the atormsd program).
 !
 ! Inputs, as flat C arrays:
-!   c_atom_data1/2 : packed atom data, length c_n_atoms*2:
+!   c_atom_data1/2 : packed atom data, length c_n_atom*2:
 !                    [elnum0, label0, elnum1, label1, ...]
-!                    elnum is an atomic number in 1..n_elems (there is no
+!                    elnum is an atomic number in 1..n_elem (there is no
 !                    dummy element: leave dummy atoms out).
 !                    label = 0 means unlabelled.
-!   c_coords1/2    : XYZ coordinates, row-major (c_n_atoms x 3), length c_n_atoms*3
+!   c_coords1/2    : XYZ coordinates, row-major (c_n_atom x 3), length c_n_atom*3
 !   c_prune_tol    : pruning tolerance (only used, and required, when
 !                    c_prune_flag is true; no default)
 !   c_min_freq, c_max_trials : convergence frequency and maximum number of
@@ -47,8 +47,8 @@ subroutine ato_rmsd(                                        &
 !   Records beyond the first are only ever produced when both c_align_flag and
 !   c_remap_flag are true (the optimize_mapping_atoms search); in every
 !   other case exactly one record is written regardless of c_max_records.
-!   c_n_records reports how many were actually written; only the first
-!   c_n_records entries of c_rmsd_list, c_mapping_list, and
+!   c_n_record reports how many were actually written; only the first
+!   c_n_record entries of c_rmsd_list, c_mapping_list, and
 !   c_transform_list are meaningful. All output arrays are flattened and
 !   must be allocated by the caller with at least c_max_records elements per
 !   record (n_padding for c_mapping_list, 16 for c_transform_list).
@@ -60,11 +60,11 @@ subroutine ato_rmsd(                                        &
 !   just the reflection; otherwise the identity).
 !
 ! Atom permutations and padding:
-!   n_padding = max(c_n_atoms1, c_n_atoms2). The smaller cluster is padded with
+!   n_padding = max(c_n_atom1, c_n_atom2). The smaller cluster is padded with
 !   dummy atoms appended after its real atoms, so each record is a true
 !   permutation of 0..n_padding-1. Entry j (0-based) is the atom of cluster 2
-!   that goes on line j of cluster 1. Values >= c_n_atoms2 denote padding
-!   atoms of cluster 2; entries j >= c_n_atoms1 carry the extra atoms of
+!   that goes on line j of cluster 1. Values >= c_n_atom2 denote padding
+!   atoms of cluster 2; entries j >= c_n_atom1 carry the extra atoms of
 !   cluster 2. The sizes can only differ when c_heavy_flag is true.
 !   Excluded atoms (hydrogens with c_heavy_flag) are paired afterwards with
 !   the nearest remaining atom of the same element, then with padding atoms.
@@ -78,14 +78,14 @@ subroutine ato_rmsd(                                        &
 ! passed through from assign_atoms_pruned).
 
    ! Molecule 1
-   integer(IK), intent(in), value :: c_n_atoms1
-   integer(IK), dimension(c_n_atoms1*2), intent(in) :: c_atom_data1
-   real(RK),    dimension(c_n_atoms1*3), intent(in) :: c_coords1
+   integer(IK), intent(in), value :: c_n_atom1
+   integer(IK), dimension(c_n_atom1*2), intent(in) :: c_atom_data1
+   real(RK),    dimension(c_n_atom1*3), intent(in) :: c_coords1
 
    ! Molecule 2
-   integer(IK), intent(in), value :: c_n_atoms2
-   integer(IK), dimension(c_n_atoms2*2), intent(in) :: c_atom_data2
-   real(RK),    dimension(c_n_atoms2*3), intent(in) :: c_coords2
+   integer(IK), intent(in), value :: c_n_atom2
+   integer(IK), dimension(c_n_atom2*2), intent(in) :: c_atom_data2
+   real(RK),    dimension(c_n_atom2*3), intent(in) :: c_coords2
 
    ! Flags
    logical(LK), intent(in), value :: c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag
@@ -102,7 +102,7 @@ subroutine ato_rmsd(                                        &
    real(RK),    dimension(*), intent(out) :: c_rmsd_list
    integer(IK), dimension(*), intent(out) :: c_mapping_list
    real(RK),    dimension(*), intent(out) :: c_transform_list
-   integer(IK),                intent(out) :: c_n_records
+   integer(IK),                intent(out) :: c_n_record
    integer(IK),                intent(out) :: c_error_code
 
    ! Local variables
@@ -118,7 +118,7 @@ subroutine ato_rmsd(                                        &
    integer(IK) :: i
 
    c_error_code = MOLALIGN_SUCCESS
-   c_n_records = 0
+   c_n_record = 0
 
    ! Validate the count parameters before touching any output array
    if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_records < 1) then
@@ -154,9 +154,9 @@ subroutine ato_rmsd(                                        &
 
    ! Build atom_t arrays from packed C arrays
    ! (returns MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER for out-of-range elnums)
-   call build_atoms(c_n_atoms1, c_atom_data1, c_coords1, atoms1, c_error_code)
+   call build_atoms(c_n_atom1, c_atom_data1, c_coords1, atoms1, c_error_code)
    if (c_error_code /= MOLALIGN_SUCCESS) return
-   call build_atoms(c_n_atoms2, c_atom_data2, c_coords2, atoms2, c_error_code)
+   call build_atoms(c_n_atom2, c_atom_data2, c_coords2, atoms2, c_error_code)
    if (c_error_code /= MOLALIGN_SUCCESS) return
 
    ! Pad the smaller cluster, select the included atoms and collect their
@@ -181,8 +181,8 @@ subroutine ato_rmsd(                                        &
 
          if (printstats_flag) call print_records(register)
 
-         c_n_records = register%n_records
-         do i = 1, register%n_records
+         c_n_record = register%n_record
+         do i = 1, register%n_record
             mapping1 = register%records(i)%mapping1
             call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 
@@ -204,7 +204,7 @@ subroutine ato_rmsd(                                        &
          call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
          call complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 
-         c_n_records = 1
+         c_n_record = 1
          call store_c_record(pair, 1, rmsd, rotquat, full_mapping1, &
                c_rmsd_list, c_mapping_list, c_transform_list)
 
@@ -223,7 +223,7 @@ subroutine ato_rmsd(                                        &
 
       call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 
-      c_n_records = 1
+      c_n_record = 1
       call store_c_record(pair, 1, rmsd, rotquat, full_mapping1, &
             c_rmsd_list, c_mapping_list, c_transform_list)
 

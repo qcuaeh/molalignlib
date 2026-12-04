@@ -76,15 +76,15 @@ subroutine include_heavy_atoms(atoms, atomset)
    type(atom_t), dimension(:), intent(inout) :: atoms
    integer(IK), dimension(:), allocatable, intent(out) :: atomset
    ! Local variables
-   integer(IK) :: nel, atomidx
+   integer(IK) :: n_heavy_atom, atomidx
 
    allocate (atomset(count(atoms%elnum > 1)))
 
-   nel = 0
+   n_heavy_atom = 0
    do atomidx = 1, size(atoms)
       if (atoms(atomidx)%elnum > 1) then
-         nel = nel + 1
-         atomset(nel) = atomidx
+         n_heavy_atom = n_heavy_atom + 1
+         atomset(n_heavy_atom) = atomidx
       end if
    end do
 end subroutine
@@ -115,19 +115,19 @@ subroutine pad_atoms(atoms, n_padding)
    call move_alloc(padded, atoms)
 end subroutine
 
-subroutine neighbor_table(n_atoms, bonds, nbr_start, nbr_list)
+subroutine neighbor_table(n_atom, bonds, nbr_start, nbr_list)
 ! Compressed neighbour lists: the neighbours of atom i are
 ! nbr_list(nbr_start(i) : nbr_start(i+1)-1). Every bond counts, whatever
 ! its type.
-   integer(IK), intent(in) :: n_atoms
+   integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), intent(in) :: bonds
    integer(IK), dimension(:), allocatable, intent(out) :: nbr_start, nbr_list
    ! Local variables
    integer(IK), dimension(:), allocatable :: fill
    integer(IK) :: i, a1, a2
 
-   allocate (nbr_start(n_atoms + 1))
-   allocate (fill(n_atoms))
+   allocate (nbr_start(n_atom + 1))
+   allocate (fill(n_atom))
    fill = 0
 
    do i = 1, size(bonds)
@@ -138,12 +138,12 @@ subroutine neighbor_table(n_atoms, bonds, nbr_start, nbr_list)
    end do
 
    nbr_start(1) = 1
-   do i = 1, n_atoms
+   do i = 1, n_atom
       nbr_start(i + 1) = nbr_start(i) + fill(i)
    end do
 
-   allocate (nbr_list(nbr_start(n_atoms + 1) - 1))
-   fill = nbr_start(1:n_atoms)
+   allocate (nbr_list(nbr_start(n_atom + 1) - 1))
+   fill = nbr_start(1:n_atom)
 
    do i = 1, size(bonds)
       a1 = bonds(i)%atomidx1
@@ -180,13 +180,13 @@ subroutine complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
    ! Local variables
    logical(LK), dimension(:), allocatable :: in_set1, used2
    integer(IK), dimension(:), allocatable :: nbr1_start, nbr1_list, nbr2_start, nbr2_list
-   integer(IK) :: n_atoms, n_incl, i, j, k, p, q, h, best
+   integer(IK) :: n_atom, n_incl, i, j, k, p, q, h, best
    real(RK) :: dist, best_dist
 
-   n_atoms = size(atoms1)
+   n_atom = size(atoms1)
    n_incl = size(atomset1)
 
-   if (size(atoms2) /= n_atoms) then
+   if (size(atoms2) /= n_atom) then
       error stop 'complete_mapping: molecules must have the padded size'
    end if
 
@@ -194,8 +194,8 @@ subroutine complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
       error stop 'complete_mapping: atom sets and mapping must have the same size'
    end if
 
-   allocate (full_mapping1(n_atoms))
-   allocate (in_set1(n_atoms), used2(n_atoms))
+   allocate (full_mapping1(n_atom))
+   allocate (in_set1(n_atom), used2(n_atom))
    full_mapping1 = 0
    in_set1 = .FALSE.
    used2 = .FALSE.
@@ -217,8 +217,8 @@ subroutine complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
    end do
 
    ! Pass 1: follow bonds from included neighbours
-   call neighbor_table(n_atoms, bonds1, nbr1_start, nbr1_list)
-   call neighbor_table(n_atoms, bonds2, nbr2_start, nbr2_list)
+   call neighbor_table(n_atom, bonds1, nbr1_start, nbr1_list)
+   call neighbor_table(n_atom, bonds2, nbr2_start, nbr2_list)
 
    do i = 1, n_real1
       if (full_mapping1(i) /= 0) cycle
@@ -267,9 +267,9 @@ subroutine complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
    end do
 
    ! Pass 3: fill the remaining slots in ascending order. The counts of
-   ! free slots and free targets are equal, so k never runs past n_atoms.
+   ! free slots and free targets are equal, so k never runs past n_atom.
    k = 0
-   do i = 1, n_atoms
+   do i = 1, n_atom
       if (full_mapping1(i) /= 0) cycle
       do
          k = k + 1
@@ -300,35 +300,35 @@ subroutine bonds_from_atoms(atoms, bonds)
    type(atom_t), dimension(:), intent(in) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
-   integer(IK) :: i, j, n_atoms, n_bonds
+   integer(IK) :: i, j, n_atom, n_bond
    real(RK) :: atom_dist
    real(RK), dimension(:), allocatable :: atom_radii
    logical(LK), dimension(:,:), allocatable :: is_bonded
 
-   n_atoms = size(atoms)
-   allocate (is_bonded(n_atoms, n_atoms))
+   n_atom = size(atoms)
+   allocate (is_bonded(n_atom, n_atom))
    is_bonded = .FALSE.
 
    atom_radii = covalent_radii(atoms%elnum)
 
-   do i = 1, n_atoms
-      do j = i + 1, n_atoms
+   do i = 1, n_atom
+      do j = i + 1, n_atom
          atom_dist = sqrt(sum((atoms(i)%coords - atoms(j)%coords)**2))
          is_bonded(i, j) = atom_dist < atom_radii(i) + atom_radii(j) + bond_tol
       end do
    end do
 
-   n_bonds = count(is_bonded)
-   allocate (bonds(n_bonds))
+   n_bond = count(is_bonded)
+   allocate (bonds(n_bond))
 
-   n_bonds = 0
-   do i = 1, n_atoms
-      do j = i + 1, n_atoms
+   n_bond = 0
+   do i = 1, n_atom
+      do j = i + 1, n_atom
          if (is_bonded(i, j)) then
-            n_bonds = n_bonds + 1
-            bonds(n_bonds)%atomidx1 = i
-            bonds(n_bonds)%atomidx2 = j
-            bonds(n_bonds)%bondtype = UNDEFINED_BOND_TYPE
+            n_bond = n_bond + 1
+            bonds(n_bond)%atomidx1 = i
+            bonds(n_bond)%atomidx2 = j
+            bonds(n_bond)%bondtype = UNDEFINED_BOND_TYPE
          end if
       end do
    end do
@@ -336,7 +336,7 @@ subroutine bonds_from_atoms(atoms, bonds)
    deallocate (is_bonded)
 end subroutine
 
-subroutine check_bondtypes(atomset, n_atoms, bonds, error_code)
+subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
 ! Check the bond types before adjacency_from_bonds. With usebondtype_flag
 ! the type of every bond between atoms of atomset must be a valid bond
 ! type (see is_valid_bondtype): error_code is
@@ -346,9 +346,9 @@ subroutine check_bondtypes(atomset, n_atoms, bonds, error_code)
 ! Bonds with an end outside the set are never used, so their types are not
 ! checked. Without usebondtype_flag bond types are not used, so they are not
 ! validated: any value is accepted (see adjacency_from_bonds). bonds use full atom indices
-! (1..n_atoms).
+! (1..n_atom).
    integer(IK), dimension(:), intent(in) :: atomset
-   integer(IK), intent(in) :: n_atoms
+   integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), intent(in) :: bonds
    integer(IK), intent(out) :: error_code
    ! Local variables
@@ -358,7 +358,7 @@ subroutine check_bondtypes(atomset, n_atoms, bonds, error_code)
    error_code = MOLALIGN_SUCCESS
    if (.not. usebondtype_flag) return
 
-   allocate (in_set(n_atoms))
+   allocate (in_set(n_atom))
    in_set = .FALSE.
    in_set(atomset) = .TRUE.
 
@@ -376,10 +376,10 @@ subroutine check_bondtypes(atomset, n_atoms, bonds, error_code)
    end do
 end subroutine
 
-subroutine adjacency_from_bonds(atomset, n_atoms, bonds, adjcs, error_code)
+subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
 ! Adjacency lists of the atoms of atomset, in the compact numbering of the
 ! set (atom atomset(i) becomes atom i). bonds use full atom indices
-! (1..n_atoms); bonds with an end outside the set are dropped. bonds are not
+! (1..n_atom); bonds with an end outside the set are dropped. bonds are not
 ! modified. Every entry of bonds is a bond: NO_BOND only marks the unbonded
 ! pairs of the adjacency matrix.
 ! Without usebondtype_flag only connectivity counts: every bond becomes
@@ -391,7 +391,7 @@ subroutine adjacency_from_bonds(atomset, n_atoms, bonds, adjcs, error_code)
 ! cannot be compared, so with usebondtype_flag error_code is then
 ! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE and adjcs is left unallocated.
    integer(IK), dimension(:), intent(in) :: atomset
-   integer(IK), intent(in) :: n_atoms
+   integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), intent(in) :: bonds
    type(adjc_t), dimension(:), allocatable, intent(out) :: adjcs
    integer(IK), intent(out) :: error_code
@@ -404,7 +404,7 @@ subroutine adjacency_from_bonds(atomset, n_atoms, bonds, adjcs, error_code)
    n_set = size(atomset)
 
    ! Map full indices to compact indices (0 = not in the set)
-   allocate (newidx(n_atoms))
+   allocate (newidx(n_atom))
    newidx = 0
    do i = 1, n_set
       newidx(atomset(i)) = i

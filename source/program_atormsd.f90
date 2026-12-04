@@ -165,7 +165,7 @@ if (remap_flag) then
 
       if (printstats_flag) call print_records( register)
 
-      do i = 1, register%n_records
+      do i = 1, register%n_record
          mapping1 = register%records(i)%mapping1
          call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
 

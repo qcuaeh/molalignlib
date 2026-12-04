@@ -54,20 +54,20 @@ function hna_signature(adjc, itemdir) result(signature)
    integer(IK), dimension(:), allocatable :: signature
    ! Local variables
    integer(IK) :: codes(MAX_COORDNUM)
-   integer(IK) :: n_codes, j
+   integer(IK) :: n_code, j
    type(partition_node_t), pointer :: neighbor_part
 
-   n_codes = 0
-   do j = 1, adjc%cn
+   n_code = 0
+   do j = 1, adjc%n_adj
       neighbor_part => itemdir(adjc%list(j))%ptr
       if (associated(neighbor_part)) then
-         n_codes = n_codes + 1
-         codes(n_codes) = edge_code(neighbor_part%global_idx, adjc%bondtype(j))
+         n_code = n_code + 1
+         codes(n_code) = edge_code(neighbor_part%global_idx, adjc%bondtype(j))
       end if
    end do
 
-   call insertion_sort(codes(:n_codes))
-   signature = codes(:n_codes)
+   call insertion_sort(codes(:n_code))
+   signature = codes(:n_code)
 end function
 
 subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, level)
@@ -87,7 +87,7 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, level)
    if (DEBUG_TESTS) then
       ! Existing children would be matched by signature and receive atoms
       ! a second time
-      if (part%n_children /= 0) then
+      if (part%n_child /= 0) then
          error stop 'refine_hna_part: part is not a leaf'
       end if
    end if
@@ -123,18 +123,18 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, level)
    end do
 end subroutine
 
-subroutine refine_hna_partition(adjcs1, adjcs2, hna_chain, n_splits)
+subroutine refine_hna_partition(adjcs1, adjcs2, hna_chain, n_split)
 ! One refinement step of the whole partition: every part of the last level
-! of hna_chain is subdivided into a new level. n_splits is the number of
+! of hna_chain is subdivided into a new level. n_split is the number of
 ! parts gained, zero once the partition is self-consistent.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(level_chain_t), pointer, intent(inout) :: hna_chain
-   integer(IK), intent(out) :: n_splits
+   integer(IK), intent(out) :: n_split
    ! Local variables
    type(level_t), pointer :: level, new_level
    type(partref_node_t), pointer :: partref
 
-   n_splits = 0
+   n_split = 0
 
    level => hna_chain%last_level
    new_level => add_level(hna_chain)
@@ -142,7 +142,7 @@ subroutine refine_hna_partition(adjcs1, adjcs2, hna_chain, n_splits)
    partref => level%parts%first_partref
    do while (associated(partref))
       call refine_hna_part(adjcs1, adjcs2, level%itemdir1, level%itemdir2, partref%part, new_level)
-      n_splits = n_splits + partref%part%n_children - 1
+      n_split = n_split + partref%part%n_child - 1
       partref => partref%nextref
    end do
 end subroutine
@@ -162,15 +162,15 @@ subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, err
    type(partition_node_t), pointer, intent(out) :: hna_tree
    integer(IK), intent(out) :: error_code
    ! Local variables
-   integer(IK) :: n_splits
+   integer(IK) :: n_split
 
    error_code = MOLALIGN_SUCCESS
 
    hna_chain => chain_from_partition( atomtypes, hna_tree)
 
    do
-      call refine_hna_partition(adjcs1, adjcs2, hna_chain, n_splits)
-      if (n_splits == 0) exit
+      call refine_hna_partition(adjcs1, adjcs2, hna_chain, n_split)
+      if (n_split == 0) exit
    end do
 
    if (is_partition_uneven(hna_chain%last_level%parts)) then
@@ -236,19 +236,19 @@ function would_part_split(adjcs1, adjcs2, itemdir1, itemdir2, part) result(would
    end do
 end function
 
-subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, branch_parts, n_splits)
+subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, branch_parts, n_split)
 ! Refinement step during assignment tree construction (Pseudocode S2, lines
 ! 10-12). Unlike refine_hna_partition, only parts that actually split are
 ! subdivided; the others are carried over to the new level without
 ! entering its vertex directory. Each part that splits is recorded in the
 ! current link of the node `branch`, so the search can replay the step, and
 ! its children are added to branch_parts as candidates for later
-! individualization. n_splits is the number of parts that split.
+! individualization. n_split is the number of parts that split.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(level_chain_t), pointer, intent(inout) :: hna_chain
    type(assignment_node_t), pointer, intent(inout) :: branch
    type(part_list_t), intent(inout) :: branch_parts
-   integer(IK), intent(out) :: n_splits
+   integer(IK), intent(out) :: n_split
    ! Local variables
    type(level_t), pointer :: level, next_level
    type(partref_node_t), pointer :: partref
@@ -256,14 +256,14 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    logical(LK), dimension(:), allocatable :: will_split
    integer(IK) :: i
 
-   n_splits = 0
+   n_split = 0
 
    level => hna_chain%last_level
-   allocate(will_split(level%parts%n_parts))
+   allocate(will_split(level%parts%n_part))
 
    ! Find the parts that split
    partref => level%parts%first_partref
-   do i = 1, level%parts%n_parts
+   do i = 1, level%parts%n_part
       will_split(i) = would_part_split(adjcs1, adjcs2, level%itemdir1, level%itemdir2, &
             partref%part)
       partref => partref%nextref
@@ -275,7 +275,7 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    next_level => add_level(hna_chain)
 
    partref => level%parts%first_partref
-   do i = 1, level%parts%n_parts
+   do i = 1, level%parts%n_part
       if (will_split(i)) then
          call refine_hna_part(adjcs1, adjcs2, level%itemdir1, level%itemdir2, &
                partref%part, next_level)
@@ -285,7 +285,7 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
             call add_branch_part(branch_parts, child_part)
             child_part => child_part%next_sibling_part
          end do
-         n_splits = n_splits + 1
+         n_split = n_split + 1
       else
          call link_part(next_level%parts, partref%part)
       end if
@@ -307,12 +307,12 @@ subroutine split_part_first(part, level)
 
    if (DEBUG_TESTS) then
       ! The searches expect exactly two children, the pair and the rest
-      if (part%n_children /= 0) then
+      if (part%n_child /= 0) then
          error stop 'split_part_first: part is not a leaf'
       end if
       ! An uneven part would give uneven children, and a single pair would
       ! leave an empty second child
-      if (part%n_items1 /= part%n_items2 .or. part%n_items1 < 2) then
+      if (part%n_item1 /= part%n_item2 .or. part%n_item1 < 2) then
          error stop 'split_part_first: part is uneven or has a single pair'
       end if
    end if
@@ -367,7 +367,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
    type(partition_node_t), pointer :: next_part_to_split
    type(level_t), pointer :: level, next_level
    type(partition_node_t), pointer :: child_part
-   integer(IK) :: n_splits
+   integer(IK) :: n_split
 
    error_code = MOLALIGN_SUCCESS
 
@@ -397,8 +397,8 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 
    ! Refine to self-consistency
    do
-      call refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, branch_parts, n_splits)
-      if (n_splits == 0) exit
+      call refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, branch_parts, n_split)
+      if (n_split == 0) exit
    end do
 
    if (is_partition_uneven(hna_chain%last_level%parts)) then
@@ -410,7 +410,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
    next_part_to_split => null()
    partref => hna_chain%last_level%parts%first_partref
    do while (associated(partref) .and. .not. associated(next_part_to_split))
-      if (partref%part%n_items1 >= 2) then
+      if (partref%part%n_item1 >= 2) then
          if (isdescendant(partref%part, branching_part)) then
             next_part_to_split => partref%part
          end if
@@ -445,7 +445,7 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
 
    partref => branch_parts%first_partref
    do while (associated(partref))
-      if (partref%part%n_children == 0) then
+      if (partref%part%n_child == 0) then
          new_branch => branch
          ! Candidate list for this subtree only: emptied once it is processed
          call split_dependent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &

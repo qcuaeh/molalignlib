@@ -235,26 +235,26 @@ ifx -nofor-main program.o -o program -L build/source -lmolalign
 
 ### Inputs and outputs
 
-- **Atom data:** a flat `int` array of length `n_atoms*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`). There is no dummy element, so leave dummy atoms out. `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
-- **Coordinates:** a flat `double` array of length `n_atoms*3`, row-major: `[x_0, y_0, z_0, x_1, ...]`.
-- **Records:** with `max_records > 1`, up to that many ranked solutions are returned (best first); `n_records` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_records` records.
+- **Atom data:** a flat `int` array of length `n_atom*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`). There is no dummy element, so leave dummy atoms out. `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
+- **Coordinates:** a flat `double` array of length `n_atom*3`, row-major: `[x_0, y_0, z_0, x_1, ...]`.
+- **Records:** with `max_records > 1`, up to that many ranked solutions are returned (best first); `n_record` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_records` records.
 - **`rmsd_list`:** `max_records` RMSD values (Å).
-- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atoms1, n_atoms2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
+- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
 - **`transform_list`:** `max_records*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
 
 ### ato_rmsd
 
 ```c
 void ato_rmsd(
-    int n_atoms1, const int *atom_data1, const double *coords1,
-    int n_atoms2, const int *atom_data2, const double *coords2,
+    int n_atom1, const int *atom_data1, const double *coords1,
+    int n_atom2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
     bool prune_flag, double prune_tol, int min_freq, int max_trials,
     int max_records,
     double *rmsd_list, int *mapping_list,
-    double *transform_list, int *n_records, int *error_code);
+    double *transform_list, int *n_record, int *error_code);
 ```
 
 The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` (Å) is required when `prune_flag` is true and ignored otherwise; `min_freq`, `max_trials` and `max_records` must be at least 1 (the program defaults are 10, 10000 and 1).
@@ -279,7 +279,7 @@ int main(void)
 
     /* Room for up to 5 ranked solutions (n_padding = 3) */
     double rmsd_list[5], transform_list[5 * 16];
-    int    mapping_list[5 * 3], n_records, error_code;
+    int    mapping_list[5 * 3], n_record, error_code;
 
     ato_rmsd(
         3, ad1, xy1,
@@ -291,10 +291,10 @@ int main(void)
         /*prune_flag=*/false, /*prune_tol=*/0.0, /*min_freq=*/10, /*max_trials=*/10000,
         /*max_records=*/5,
         rmsd_list, mapping_list,
-        transform_list, &n_records, &error_code);
+        transform_list, &n_record, &error_code);
 
     if (error_code != MOLALIGN_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
-    for (int i = 0; i < n_records; i++)
+    for (int i = 0; i < n_record; i++)
         printf("Solution %d: RMSD = %.6f Å\n", i, rmsd_list[i]);
     return 0;
 }
@@ -304,10 +304,10 @@ int main(void)
 
 ```c
 void confo_rmsd(
-    int n_atoms1, const int *atom_data1, const double *coords1,
-    int n_bonds1, const int *bond_data1,
-    int n_atoms2, const int *atom_data2, const double *coords2,
-    int n_bonds2, const int *bond_data2,
+    int n_atom1, const int *atom_data1, const double *coords1,
+    int n_bond1, const int *bond_data1,
+    int n_atom2, const int *atom_data2, const double *coords2,
+    int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
     bool usebondtype_flag,
@@ -315,10 +315,10 @@ void confo_rmsd(
     int min_freq, int max_trials, int max_frags,
     int max_records,
     double *rmsd_list, int *mapping_list,
-    double *transform_list, int *n_records, int *error_code);
+    double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bonds*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bonds = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice).
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice).
 
 ```c
 #include <stdio.h>
@@ -341,7 +341,7 @@ int main(void)
     int bd2[] = { 1,2,2,  1,3,1,  1,4,1 };
 
     double rmsd_list[1], transform_list[16];
-    int    mapping_list[4], n_records, error_code;   /* n_padding = 4 */
+    int    mapping_list[4], n_record, error_code;   /* n_padding = 4 */
 
     confo_rmsd(
         4, ad1, xy1, 3, bd1,
@@ -355,7 +355,7 @@ int main(void)
         /*min_freq=*/100, /*max_trials=*/10000, /*max_frags=*/1,
         /*max_records=*/1,
         rmsd_list, mapping_list,
-        transform_list, &n_records, &error_code);
+        transform_list, &n_record, &error_code);
 
     if (error_code != MOLALIGN_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
     printf("RMSD = %.6f Å\n", rmsd_list[0]);
@@ -463,12 +463,12 @@ Bonds read from files get their labels from the bond orders reported by chemfile
 | Property | Description |
 |----------|-------------|
 | **name** | Name of the molecule |
-| **n_atoms** | Number of atoms (also `len(mol)`) |
-| **n_bonds**, **has_bonds** | Number of bonds, and whether there are any |
+| **n_atom** | Number of atoms (also `len(mol)`) |
+| **n_bond**, **has_bonds** | Number of bonds, and whether there are any |
 | **symbols** | Element symbols |
-| **atom_data** | `int32 (n_atoms, 2)` array of `[atomic_number, label]` |
-| **coords** | `float64 (n_atoms, 3)` coordinates in Å |
-| **bond_data** | `int32 (n_bonds, 3)` array of `[atom1, atom2, type]`, 1-based (empty when there are no bonds) |
+| **atom_data** | `int32 (n_atom, 2)` array of `[atomic_number, label]` |
+| **coords** | `float64 (n_atom, 3)` coordinates in Å |
+| **bond_data** | `int32 (n_bond, 3)` array of `[atom1, atom2, type]`, 1-based (empty when there are no bonds) |
 | **bond_source** | Where the bonds came from (file format, or `None`); informational |
 
 #### Element helpers
@@ -610,7 +610,7 @@ With `-prune TOL`, two atoms are never paired if their sorted distances to the a
 
 ### Hydrogens and padding atoms
 
-With `-heavy`, the two molecules may have different numbers of hydrogens. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atoms1, n_atoms2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. Hydrogens are not part of the RMSD and are paired afterwards with atoms of the same element: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded heavy atom first, then by distance, and finally with whatever atoms are left. `ato_rmsd` and `Molecule.ato_rmsd` pair them by distance only. With `-coords`, padding atoms are written as dummy atoms `X` placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atoms1, n_atoms2)` atoms; the C demo program does the same with `-coords`. In Python, `RMSDResult.apply_to` fills missing lines with padding atoms (`"X"`), which can be written but not compared.
+With `-heavy`, the two molecules may have different numbers of hydrogens. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atom1, n_atom2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. Hydrogens are not part of the RMSD and are paired afterwards with atoms of the same element: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded heavy atom first, then by distance, and finally with whatever atoms are left. `ato_rmsd` and `Molecule.ato_rmsd` pair them by distance only. With `-coords`, padding atoms are written as dummy atoms `X` placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atom1, n_atom2)` atoms; the C demo program does the same with `-coords`. In Python, `RMSDResult.apply_to` fills missing lines with padding atoms (`"X"`), which can be written but not compared.
 
 ### Molecular fragments
 

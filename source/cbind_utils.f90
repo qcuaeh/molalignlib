@@ -20,7 +20,7 @@ subroutine build_atoms(n, atomdata, coords_in, atoms, error_code)
 ! Build an atom_t array from packed C arrays:
 !   atomdata  = [elnum0, label0, elnum1, label1, ...]   (length n*2)
 !   coords_in = [x0, y0, z0, x1, y1, z1, ...]           (length n*3)
-! Every elnum must be an element number in 1:n_elems (there is no dummy
+! Every elnum must be an element number in 1:n_elem (there is no dummy
 ! element: callers must leave dummy atoms out); otherwise error_code is
 ! MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER and atoms is deallocated, so no
 ! out-of-range value reaches the element tables.
@@ -38,7 +38,7 @@ subroutine build_atoms(n, atomdata, coords_in, atoms, error_code)
       abase = (i - 1)*2
       cbase = (i - 1)*3
       elnum = atomdata(abase + 1)
-      if (elnum < 1 .or. elnum > n_elems) then
+      if (elnum < 1 .or. elnum > n_elem) then
          error_code = MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER
          deallocate(atoms)
          return

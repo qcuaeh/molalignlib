@@ -20,19 +20,19 @@ use parameters
 implicit none
 
 ! Partial atom permutation, built by appending assigned pairs.
-!   subset(1:subset_size) lists the assigned atoms of molecule 1, in the
+!   subset(1:n_assigned) lists the assigned atoms of molecule 1, in the
 !   order they were added; mapping(i1) is the partner of i1 in molecule 2.
-!   Only mapping(subset(1:subset_size)) is defined. Other entries are
+!   Only mapping(subset(1:n_assigned)) is defined. Other entries are
 !   stale or uninitialised and must never be read. A complete submap
-!   (subset_size == n_atoms) has every entry defined, because no atom is in
+!   (n_assigned == n_atom) has every entry defined, because no atom is in
 !   subset twice, so mapping itself is the permutation; a partial one is
 !   exported by scattering the defined entries into a zeroed array.
-! Both arrays have fixed capacity n_atoms. Pairs are only ever appended and
+! Both arrays have fixed capacity n_atom. Pairs are only ever appended and
 ! an atom is never re-added, so a submap can be rolled back to an earlier
-! state by restoring subset_size, and copied cheaply with submap_merge
-! (O(assigned pairs)) instead of intrinsic assignment (O(n_atoms)).
+! state by restoring n_assigned, and copied cheaply with submap_merge
+! (O(assigned pairs)) instead of intrinsic assignment (O(n_atom)).
 type :: partmap_t
-   integer(IK) :: subset_size = 0
+   integer(IK) :: n_assigned = 0
    integer(IK), allocatable :: subset(:)
    integer(IK), allocatable :: mapping(:)
 end type
@@ -119,13 +119,13 @@ end function
 
 subroutine submap_init(submap, full_size)
 ! Allocate an empty submap. Call it once per (unallocated) object; to reuse
-! an initialised submap just set subset_size = 0. No array is filled:
+! an initialised submap just set n_assigned = 0. No array is filled:
 ! only entries listed in subset are ever read.
    type(partmap_t), intent(inout) :: submap
    integer(IK), intent(in) :: full_size
 
    allocate (submap%subset(full_size), submap%mapping(full_size))
-   submap%subset_size = 0
+   submap%n_assigned = 0
 end subroutine
 
 subroutine submap_add(submap, i1, i2)
@@ -137,12 +137,12 @@ subroutine submap_add(submap, i1, i2)
    if (DEBUG_TESTS) then
    block
       integer(IK) :: i
-      do i = 1, submap%subset_size
+      do i = 1, submap%n_assigned
          if (submap%subset(i) == i1) then
             error stop 'Index i1 is already in subset'
          end if
       end do
-      do i = 1, submap%subset_size
+      do i = 1, submap%n_assigned
          if (submap%mapping(submap%subset(i)) == i2) then
             error stop 'Index i2 is already assigned'
          end if
@@ -150,10 +150,10 @@ subroutine submap_add(submap, i1, i2)
    end block
    end if
 
-   n = submap%subset_size + 1
+   n = submap%n_assigned + 1
    submap%subset(n) = i1
    submap%mapping(i1) = i2
-   submap%subset_size = n
+   submap%n_assigned = n
 end subroutine
 
 subroutine submap_merge(submap, other_subperm)
@@ -162,7 +162,7 @@ subroutine submap_merge(submap, other_subperm)
    type(partmap_t), intent(in) :: other_subperm
    integer(IK) :: i, i1, i2
 
-   do i = 1, other_subperm%subset_size
+   do i = 1, other_subperm%n_assigned
       i1 = other_subperm%subset(i)
       i2 = other_subperm%mapping(i1)
       call submap_add(submap, i1, i2)

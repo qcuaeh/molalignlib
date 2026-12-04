@@ -38,7 +38,7 @@ public count_fragments
 
 ! Adjacency list of an atom
 type, public :: adjc_t
-   integer(IK) :: cn
+   integer(IK) :: n_adj
    integer(IK) :: list(MAX_COORDNUM)
    ! Type of the bond to each neighbor in list (UNDEFINED_BOND_TYPE when
    ! bond types are not used, the bond type from the input otherwise)
@@ -71,36 +71,36 @@ function adjacencydiff(mapping1, adjcs1, adjcs2) result(diff)
 !
 ! With A = pair bonded in 1, B = bonded in 2, C = bonded in both and
 ! S = bonded in both with the same type, a pair differs by A + B - C - S,
-! so diff = total_edges1 + total_edges2 - common_edges - same_edges.
+! so diff = n_edge1 + n_edge2 - n_common_edge - n_same_edge.
    integer(IK), dimension(:), intent(in) :: mapping1
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    integer(IK) :: diff
    integer(IK) :: j, p, idx1, idx2, mapped_idx1, neighbor_idx1, mapped_neighbor_idx1
-   integer(IK) :: common_edges, same_edges, nadjs, total_edges1, total_edges2
+   integer(IK) :: n_common_edge, n_same_edge, n_adj, n_edge1, n_edge2
 
    ! Edges of molecule 1 (each counted once, idx1 < neighbor_idx1) and those
    ! also present in molecule 2, with and without equal type
-   common_edges = 0
-   same_edges = 0
-   total_edges1 = 0
+   n_common_edge = 0
+   n_same_edge = 0
+   n_edge1 = 0
 
    do idx1 = 1, size(mapping1)
       mapped_idx1 = mapping1(idx1)
-      nadjs = adjcs1(idx1)%cn
+      n_adj = adjcs1(idx1)%n_adj
 
-      do j = 1, nadjs
+      do j = 1, n_adj
          neighbor_idx1 = adjcs1(idx1)%list(j)
 
          if (idx1 < neighbor_idx1) then
-            total_edges1 = total_edges1 + 1
+            n_edge1 = n_edge1 + 1
 
             mapped_neighbor_idx1 = mapping1(neighbor_idx1)
 
-            do p = 1, adjcs2(mapped_idx1)%cn
+            do p = 1, adjcs2(mapped_idx1)%n_adj
                if (adjcs2(mapped_idx1)%list(p) == mapped_neighbor_idx1) then
-                  common_edges = common_edges + 1
+                  n_common_edge = n_common_edge + 1
                   if (adjcs2(mapped_idx1)%bondtype(p) == adjcs1(idx1)%bondtype(j)) then
-                     same_edges = same_edges + 1
+                     n_same_edge = n_same_edge + 1
                   end if
                   exit
                end if
@@ -110,25 +110,25 @@ function adjacencydiff(mapping1, adjcs1, adjcs2) result(diff)
    end do
 
    ! Edges of molecule 2, each counted once
-   total_edges2 = 0
+   n_edge2 = 0
    do idx2 = 1, size(mapping1)
-      nadjs = adjcs2(idx2)%cn
+      n_adj = adjcs2(idx2)%n_adj
 
-      do j = 1, nadjs
+      do j = 1, n_adj
          neighbor_idx1 = adjcs2(idx2)%list(j)
 
          if (idx2 < neighbor_idx1) then
-            total_edges2 = total_edges2 + 1
+            n_edge2 = n_edge2 + 1
          end if
       end do
    end do
 
-   diff = total_edges1 + total_edges2 - common_edges - same_edges
+   diff = n_edge1 + n_edge2 - n_common_edge - n_same_edge
 end function
 
 function adjacencydelta(adjcs1, adjmat2, mapping1, k, l) result(delta)
 ! Change of the adjacency difference (see adjacencydiff) when the images of
-! atoms k and l are swapped in mapping1, in O(cn) operations. Uses
+! atoms k and l are swapped in mapping1, in O(n_adj) operations. Uses
 ! adjacency lists for structure 1 and the adjacency matrix of structure 2
 ! (bond type of each bond, NO_BOND where there is no bond).
 !
@@ -147,7 +147,7 @@ function adjacencydelta(adjcs1, adjmat2, mapping1, k, l) result(delta)
 
    delta = 0
 
-   do i = 1, adjcs1(k)%cn
+   do i = 1, adjcs1(k)%n_adj
       n = adjcs1(k)%list(i)
       if (n /= l) then
          bondtype = adjcs1(k)%bondtype(i)
@@ -156,7 +156,7 @@ function adjacencydelta(adjcs1, adjmat2, mapping1, k, l) result(delta)
       end if
    end do
 
-   do i = 1, adjcs1(l)%cn
+   do i = 1, adjcs1(l)%n_adj
       n = adjcs1(l)%list(i)
       if (n /= k) then
          bondtype = adjcs1(l)%bondtype(i)
@@ -190,20 +190,20 @@ subroutine find_differing_bonds(mapping1, adjmat1, adjmat2, moldiffs)
 
    ! Local variables
    integer(IK) :: idx1, idx2, mapped_idx1, mapped_idx2
-   integer(IK) :: n_atoms, n_bonds, max_edges
+   integer(IK) :: n_atom, n_bond, max_edges
    integer(IK), dimension(:,:), allocatable :: temp_bonds
    integer(IK) :: atom1, atom2
 
-   n_atoms = size(mapping1)
-   max_edges = n_atoms * (n_atoms - 1) / 2
+   n_atom = size(mapping1)
+   max_edges = n_atom * (n_atom - 1) / 2
 
    allocate(temp_bonds(2, max_edges))
-   n_bonds = 0
+   n_bond = 0
 
-   do idx1 = 1, n_atoms
+   do idx1 = 1, n_atom
       mapped_idx1 = mapping1(idx1)
 
-      do idx2 = idx1 + 1, n_atoms
+      do idx2 = idx1 + 1, n_atom
          mapped_idx2 = mapping1(idx2)
 
          if (adjmat1(idx1, idx2) /= adjmat2(mapped_idx1, mapped_idx2)) then
@@ -211,18 +211,18 @@ subroutine find_differing_bonds(mapping1, adjmat1, adjmat2, moldiffs)
             atom1 = min(mapped_idx1, mapped_idx2)
             atom2 = max(mapped_idx1, mapped_idx2)
 
-            n_bonds = n_bonds + 1
-            temp_bonds(1, n_bonds) = atom1
-            temp_bonds(2, n_bonds) = atom2
+            n_bond = n_bond + 1
+            temp_bonds(1, n_bond) = atom1
+            temp_bonds(2, n_bond) = atom2
          end if
       end do
    end do
 
-   allocate(moldiffs(2, n_bonds))
-   moldiffs = temp_bonds(:, 1:n_bonds)
+   allocate(moldiffs(2, n_bond))
+   moldiffs = temp_bonds(:, 1:n_bond)
 
    ! Sorted, so that lists can be compared element by element
-   if (n_bonds > 0) then
+   if (n_bond > 0) then
       call sort_pairs(moldiffs)
    end if
 
@@ -318,7 +318,7 @@ function adjcs_to_adjmat(adjcs) result(adjmat)
    adjmat = NO_BOND
 
    do i = 1, size(adjcs)
-      do j = 1, adjcs(i)%cn
+      do j = 1, adjcs(i)%n_adj
          adjmat(i, adjcs(i)%list(j)) = adjcs(i)%bondtype(j)
       end do
    end do
@@ -328,57 +328,57 @@ subroutine adjmat_to_adjcs(adjmat, adjcs)
 ! Adjacency lists, with bond types, from a symmetric adjacency matrix
    integer(IK), dimension(:,:), intent(in) :: adjmat
    type(adjc_t), dimension(:), allocatable, intent(out) :: adjcs
-   integer(IK) :: i, j, n_atoms, nadj
+   integer(IK) :: i, j, n_atom, n_adj
 
-   n_atoms = size(adjmat, 1)
-   allocate(adjcs(n_atoms))
+   n_atom = size(adjmat, 1)
+   allocate(adjcs(n_atom))
 
-   do i = 1, n_atoms
-      nadj = 0
+   do i = 1, n_atom
+      n_adj = 0
       ! adjmat is symmetric, so read column i for contiguous access
-      do j = 1, n_atoms
+      do j = 1, n_atom
          if (adjmat(j, i) /= NO_BOND) then
-            nadj = nadj + 1
-            if (nadj > MAX_COORDNUM) then
+            n_adj = n_adj + 1
+            if (n_adj > MAX_COORDNUM) then
                write (stderr, '(A,1X,I0,1X,A,1X,I0)') &
                      'Coordination number of atom', i, &
                      'exceeds', MAX_COORDNUM
                stop
             end if
-            adjcs(i)%list(nadj) = j
-            adjcs(i)%bondtype(nadj) = adjmat(j, i)
+            adjcs(i)%list(n_adj) = j
+            adjcs(i)%bondtype(n_adj) = adjmat(j, i)
          end if
       end do
-      adjcs(i)%cn = nadj
+      adjcs(i)%n_adj = n_adj
    end do
 end subroutine
 
-function count_fragments(adjcs) result(n_frags)
+function count_fragments(adjcs) result(n_frag)
 ! Number of molecular fragments: connected components of the bond graph
 ! given by adjcs. An atom without bonds is a fragment of its own, so a
 ! graph without bonds has as many fragments as atoms; an empty graph has
 ! none. Iterative depth-first search, so deep graphs cannot overflow the
 ! call stack.
    type(adjc_t), dimension(:), intent(in) :: adjcs
-   integer(IK) :: n_frags
+   integer(IK) :: n_frag
    ! Local variables
    logical(LK), dimension(:), allocatable :: visited
    integer(IK), dimension(:), allocatable :: stack
-   integer(IK) :: n_atoms, n_stack, start, node, neighbor, j
+   integer(IK) :: n_atom, n_stack, start, node, neighbor, j
 
-   n_atoms = size(adjcs)
-   allocate(visited(n_atoms))
-   allocate(stack(n_atoms))
+   n_atom = size(adjcs)
+   allocate(visited(n_atom))
+   allocate(stack(n_atom))
    visited = .false.
-   n_frags = 0
+   n_frag = 0
 
-   do start = 1, n_atoms
+   do start = 1, n_atom
       if (visited(start)) cycle
 
       ! New fragment: mark every atom reachable from start. Atoms are
       ! marked when pushed, so each is pushed at most once and the stack
-      ! never holds more than n_atoms entries.
-      n_frags = n_frags + 1
+      ! never holds more than n_atom entries.
+      n_frag = n_frag + 1
       visited(start) = .true.
       n_stack = 1
       stack(1) = start
@@ -386,7 +386,7 @@ function count_fragments(adjcs) result(n_frags)
       do while (n_stack > 0)
          node = stack(n_stack)
          n_stack = n_stack - 1
-         do j = 1, adjcs(node)%cn
+         do j = 1, adjcs(node)%n_adj
             neighbor = adjcs(node)%list(j)
             if (.not. visited(neighbor)) then
                visited(neighbor) = .true.

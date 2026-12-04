@@ -34,7 +34,7 @@ type :: atomtype_item_t
 end type
 
 type :: atomtype_table_t
-   integer(IK) :: n_items
+   integer(IK) :: n_item
    type(atomtype_item_t), dimension(:), allocatable :: items
 end type
 
@@ -78,10 +78,10 @@ subroutine add_atomtype(atomtypetable, elnum, group, partidx)
    type(atomtype_table_t), intent(inout) :: atomtypetable
    integer(IK), intent(in) :: elnum, group, partidx
 
-   atomtypetable%n_items = atomtypetable%n_items + 1
-   atomtypetable%items(atomtypetable%n_items)%elnum = elnum
-   atomtypetable%items(atomtypetable%n_items)%group = group
-   atomtypetable%items(atomtypetable%n_items)%partidx = partidx
+   atomtypetable%n_item = atomtypetable%n_item + 1
+   atomtypetable%items(atomtypetable%n_item)%elnum = elnum
+   atomtypetable%items(atomtypetable%n_item)%group = group
+   atomtypetable%items(atomtypetable%n_item)%partidx = partidx
 end subroutine
 
 function find_atomtype(atomtypetable, elnum, group) result(partidx)
@@ -91,7 +91,7 @@ function find_atomtype(atomtypetable, elnum, group) result(partidx)
    integer(IK) :: partidx
    integer(IK) :: i
 
-   do i = 1, atomtypetable%n_items
+   do i = 1, atomtypetable%n_item
       if (compare_atoms(atomtypetable%items(i), elnum, group)) then
          partidx = atomtypetable%items(i)%partidx
          return
@@ -110,9 +110,9 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
 
    ! Local variables
    type(atomtype_table_t) :: atomtypetable
-   integer(IK), dimension(:), allocatable :: part_count1, part_count2
+   integer(IK), dimension(:), allocatable :: n_item1, n_item2
    integer(IK), dimension(:), allocatable :: part_fill1, part_fill2
-   integer(IK) :: n_atoms1, n_atoms2
+   integer(IK) :: n_atom1, n_atom2
    integer(IK) :: current_part, max_parts
    integer(IK) :: atomidx, partidx, i
 
@@ -122,23 +122,23 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
       compare_atoms => compare_atoms_simple
    end if
 
-   n_atoms1 = size(atoms1)
-   n_atoms2 = size(atoms2)
-   max_parts = n_atoms1 + n_atoms2
+   n_atom1 = size(atoms1)
+   n_atom2 = size(atoms2)
+   max_parts = n_atom1 + n_atom2
 
-   allocate(part_count1(max_parts))
-   allocate(part_count2(max_parts))
+   allocate(n_item1(max_parts))
+   allocate(n_item2(max_parts))
    allocate(atomtypetable%items(max_parts))
-   allocate(atomtypes%itemdir1(n_atoms1))
-   allocate(atomtypes%itemdir2(n_atoms2))
+   allocate(atomtypes%itemdir1(n_atom1))
+   allocate(atomtypes%itemdir2(n_atom2))
 
-   part_count1 = 0
-   part_count2 = 0
-   atomtypetable%n_items = 0
+   n_item1 = 0
+   n_item2 = 0
+   atomtypetable%n_item = 0
    current_part = 0
 
    ! Type of every atom and size of every part
-   do atomidx = 1, n_atoms1
+   do atomidx = 1, n_atom1
       partidx = find_atomtype(atomtypetable, atoms1(atomidx)%elnum, atoms1(atomidx)%group)
       if (partidx == 0) then
          current_part = current_part + 1
@@ -146,10 +146,10 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
          partidx = current_part
       end if
       atomtypes%itemdir1(atomidx) = partidx
-      part_count1(partidx) = part_count1(partidx) + 1
+      n_item1(partidx) = n_item1(partidx) + 1
    end do
 
-   do atomidx = 1, n_atoms2
+   do atomidx = 1, n_atom2
       partidx = find_atomtype(atomtypetable, atoms2(atomidx)%elnum, atoms2(atomidx)%group)
       if (partidx == 0) then
          current_part = current_part + 1
@@ -157,19 +157,19 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
          partidx = current_part
       end if
       atomtypes%itemdir2(atomidx) = partidx
-      part_count2(partidx) = part_count2(partidx) + 1
+      n_item2(partidx) = n_item2(partidx) + 1
    end do
 
-   atomtypes%n_parts = current_part
-   allocate(atomtypes%parts(atomtypes%n_parts))
+   atomtypes%n_part = current_part
+   allocate(atomtypes%parts(atomtypes%n_part))
 
-   do i = 1, atomtypes%n_parts
+   do i = 1, atomtypes%n_part
       atomtypes%parts(i)%elnum = atomtypetable%items(i)%elnum
-      atomtypes%parts(i)%n_items1 = part_count1(i)
-      atomtypes%parts(i)%n_items2 = part_count2(i)
+      atomtypes%parts(i)%n_item1 = n_item1(i)
+      atomtypes%parts(i)%n_item2 = n_item2(i)
 
-      allocate(atomtypes%parts(i)%items1(part_count1(i)))
-      allocate(atomtypes%parts(i)%items2(part_count2(i)))
+      allocate(atomtypes%parts(i)%items1(n_item1(i)))
+      allocate(atomtypes%parts(i)%items2(n_item2(i)))
    end do
 
    ! Atoms of every part
@@ -178,19 +178,19 @@ subroutine collect_atomtypes(atoms1, atoms2, atomtypes)
    part_fill1 = 0
    part_fill2 = 0
 
-   do i = 1, n_atoms1
+   do i = 1, n_atom1
       partidx = atomtypes%itemdir1(i)
       part_fill1(partidx) = part_fill1(partidx) + 1
       atomtypes%parts(partidx)%items1(part_fill1(partidx)) = i
    end do
 
-   do i = 1, n_atoms2
+   do i = 1, n_atom2
       partidx = atomtypes%itemdir2(i)
       part_fill2(partidx) = part_fill2(partidx) + 1
       atomtypes%parts(partidx)%items2(part_fill2(partidx)) = i
    end do
 
-   deallocate(part_count1, part_count2)
+   deallocate(n_item1, n_item2)
    deallocate(part_fill1, part_fill2)
 end subroutine
 

@@ -49,12 +49,12 @@ static const char *symbols[] = {
     "Pa", "U",  "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm",
     "Md", "No", "Lr", "LJ"
 };
-#define N_ELEMENTS 104
+#define N_ELEMENT 104
 
 /* Atomic number of an element symbol (case-insensitive), or -1 */
 static int atomic_number(const char *symbol)
 {
-    for (int z = 1; z <= N_ELEMENTS; z++) {
+    for (int z = 1; z <= N_ELEMENT; z++) {
         const char *s = symbols[z], *t = symbol;
         while (*s && *t && tolower((unsigned char)*s) == tolower((unsigned char)*t)) s++, t++;
         if (!*s && !*t) return z;
@@ -91,12 +91,12 @@ static int bond_type_code(int v2000_type)
 
 /* Read the first record of a V2000 MOL/SDF file into the flat arrays
  * confo_rmsd takes:
- *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atoms*2, labels 0)
- *   coords:    [x0, y0, z0, x1, ...]                  (n_atoms*3)
- *   bond_data: [atom1_0, atom2_0, type_0, ...]        (n_bonds*3, 1-based)
+ *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2, labels 0)
+ *   coords:    [x0, y0, z0, x1, ...]                  (n_atom*3)
+ *   bond_data: [atom1_0, atom2_0, type_0, ...]        (n_bond*3, 1-based)
  * Returns 0 on success; the caller frees the three arrays. */
-static int read_sdf(const char *path, int *n_atoms, int **atom_data, double **coords,
-                    int *n_bonds, int **bond_data)
+static int read_sdf(const char *path, int *n_atom, int **atom_data, double **coords,
+                    int *n_bond, int **bond_data)
 {
     FILE *fp = fopen(path, "r");
     char line[256], symbol[4];
@@ -140,8 +140,8 @@ static int read_sdf(const char *path, int *n_atoms, int **atom_data, double **co
     }
 
     fclose(fp);
-    *n_atoms = na;
-    *n_bonds = nb;
+    *n_atom = na;
+    *n_bond = nb;
     return 0;
 
 invalid:
@@ -154,10 +154,10 @@ fail:
 
 /* Write one XYZ frame of molecule 2 reordered and transformed onto
  * molecule 1. Line i holds atom mapping[i] (0-based) of molecule 2;
- * indices >= n_atoms are padding atoms (only with -heavy), written as "X"
+ * indices >= n_atom are padding atoms (only with -heavy), written as "X"
  * at the origin. The transform is a row-major 4x4 matrix:
  * p_out = R*p_in + t. */
-static void write_xyz(int n_padding, int n_atoms, const int *atom_data, const double *coords,
+static void write_xyz(int n_padding, int n_atom, const int *atom_data, const double *coords,
                       const int *mapping, const double *transform, double rmsd)
 {
     printf("%d\nrmsd=%.6f\n", n_padding, rmsd);
@@ -165,12 +165,12 @@ static void write_xyz(int n_padding, int n_atoms, const int *atom_data, const do
         int j = mapping[i];
         double p[3] = {0.0, 0.0, 0.0}, q[3];
 
-        if (j < n_atoms) memcpy(p, &coords[j*3], sizeof(p));
+        if (j < n_atom) memcpy(p, &coords[j*3], sizeof(p));
         for (int k = 0; k < 3; k++)
             q[k] = transform[k*4]*p[0] + transform[k*4+1]*p[1] + transform[k*4+2]*p[2]
                  + transform[k*4+3];
         printf("%-3s  %12.6f  %12.6f  %12.6f\n",
-               symbols[j < n_atoms ? atom_data[j*2] : 0], q[0], q[1], q[2]);
+               symbols[j < n_atom ? atom_data[j*2] : 0], q[0], q[1], q[2]);
     }
 }
 
@@ -228,7 +228,7 @@ int main(int argc, char **argv)
     int min_freq = 100, max_trials = 10000, max_frags = 1, max_records = 1;
     bool coords_out = false;
     const char *paths[2];
-    int n_paths = 0;
+    int n_path = 0;
 
     if (argc < 2) { print_usage(argv[0]); return 0; }
 
@@ -252,34 +252,34 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-maxtrials") && has_value) max_trials = atoi(argv[++i]);
         else if (!strcmp(a, "-maxfrags") && has_value)  max_frags = atoi(argv[++i]);
         else if (!strcmp(a, "-maxrecords") && has_value)   max_records = atoi(argv[++i]);
-        else if (a[0] != '-' && n_paths < 2)            paths[n_paths++] = a;
+        else if (a[0] != '-' && n_path < 2)            paths[n_path++] = a;
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
-    if (n_paths != 2) { fprintf(stderr, "Two MOL/SDF files are required\n"); return 1; }
+    if (n_path != 2) { fprintf(stderr, "Two MOL/SDF files are required\n"); return 1; }
     if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
 
-    int n_atoms1, n_atoms2, n_bonds1, n_bonds2;
+    int n_atom1, n_atom2, n_bond1, n_bond2;
     int *atom_data1, *atom_data2, *bond_data1, *bond_data2;
     double *coords1, *coords2;
-    if (read_sdf(paths[0], &n_atoms1, &atom_data1, &coords1, &n_bonds1, &bond_data1)) return 1;
-    if (read_sdf(paths[1], &n_atoms2, &atom_data2, &coords2, &n_bonds2, &bond_data2)) return 1;
+    if (read_sdf(paths[0], &n_atom1, &atom_data1, &coords1, &n_bond1, &bond_data1)) return 1;
+    if (read_sdf(paths[1], &n_atom2, &atom_data2, &coords2, &n_bond2, &bond_data2)) return 1;
 
     /* Output buffers for up to max_records records. Each permutation has
-     * n_padding = max(n_atoms1, n_atoms2) entries: with -heavy the molecules
+     * n_padding = max(n_atom1, n_atom2) entries: with -heavy the molecules
      * may have different numbers of hydrogens, and the smaller one is then
      * padded with padding atoms. */
-    int n_padding = n_atoms1 > n_atoms2 ? n_atoms1 : n_atoms2;
+    int n_padding = n_atom1 > n_atom2 ? n_atom1 : n_atom2;
     double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
     int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));
     double *transform_list = malloc((size_t)max_records * 16 * sizeof(double));
-    int n_records, error_code;
+    int n_record, error_code;
     if (!rmsd_list || !mapping_list || !transform_list) { fprintf(stderr, "Out of memory\n"); return 1; }
 
     fflush(stdout);   /* -printstats and -printassigntree output is written by the library */
 
     confo_rmsd(
-        n_atoms1, atom_data1, coords1, n_bonds1, bond_data1,
-        n_atoms2, atom_data2, coords2, n_bonds2, bond_data2,
+        n_atom1, atom_data1, coords1, n_bond1, bond_data1,
+        n_atom2, atom_data2, coords2, n_bond2, bond_data2,
         align, remap, heavy, massweight,
         mirror, /*useatomlabel_flag=*/false, rebond, bond_tol,
         usebondtype,
@@ -287,7 +287,7 @@ int main(int argc, char **argv)
         min_freq, max_trials, max_frags,
         max_records,
         rmsd_list, mapping_list,
-        transform_list, &n_records, &error_code);
+        transform_list, &n_record, &error_code);
 
     if (error_code != MOLALIGN_SUCCESS) {
         fprintf(stderr, "Error: %s\n", error_message(error_code));
@@ -297,12 +297,12 @@ int main(int argc, char **argv)
     /* Record r occupies mapping_list[r*n_padding ...] (0-based: entry i is
      * the atom of molecule 2 placed on line i of molecule 1) and
      * transform_list[r*16 ...] */
-    for (int r = 0; r < n_records; r++) {
+    for (int r = 0; r < n_record; r++) {
         const int *mapping = &mapping_list[r * n_padding];
         const double *transform = &transform_list[r * 16];
 
         if (coords_out) {
-            write_xyz(n_padding, n_atoms2, atom_data2, coords2, mapping, transform, rmsd_list[r]);
+            write_xyz(n_padding, n_atom2, atom_data2, coords2, mapping, transform, rmsd_list[r]);
         } else {
             printf("%.6f", rmsd_list[r]);
             for (int i = 0; i < n_padding; i++)

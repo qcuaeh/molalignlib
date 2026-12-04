@@ -53,7 +53,7 @@ public stop_on_pair_error
 ! with dummy atoms appended after its real atoms, so that both molecules
 ! have n_padding atoms and every atom permutation can be a bijection. Real
 ! atoms keep their indices; padding atoms are recognised by index
-! (> n_atoms1 or > n_atoms2) and never get bonds.
+! (> n_atom1 or > n_atom2) and never get bonds.
 !
 ! The comparison works on the included atoms only (atomset1, atomset2),
 ! numbered 1..size(atomset1) in molecule 1 and 1..size(atomset2) in
@@ -63,7 +63,7 @@ public stop_on_pair_error
 ! all (padded) atoms.
 type :: molpair_t
    ! Number of real atoms of each molecule, and of atoms after padding
-   integer(IK) :: n_atoms1, n_atoms2, n_padding
+   integer(IK) :: n_atom1, n_atom2, n_padding
    type(atom_t), dimension(:), allocatable :: atoms1, atoms2
    type(bond_t), dimension(:), allocatable :: bonds1, bonds2
    integer(IK), dimension(:), allocatable :: atomset1, atomset2
@@ -71,7 +71,7 @@ type :: molpair_t
    ! Bond graphs of the included atoms, their numbers of fragments and the
    ! maximum allowed (only set by prepare_bonded_pair)
    type(adjc_t), dimension(:), allocatable :: adjcs1, adjcs2
-   integer(IK) :: n_frags1 = 0, n_frags2 = 0, max_frags = 0
+   integer(IK) :: n_frag1 = 0, n_frag2 = 0, max_frags = 0
    ! Weights of the included atoms, normalised to sum 1
    real(RK), dimension(:), allocatable :: weights1, weights2
    ! Linear transformation applied to molecule 2 (MIRROR_MATRIX or
@@ -113,8 +113,8 @@ subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, 
 ! this order of checks, with MOLALIGN_ERROR_NOT_ISOMERS, then (only with
 ! usebondtype_flag) MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
 ! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
-! when either molecule has more than max_frags fragments (pair%n_frags1
-! and pair%n_frags2 tell which).
+! when either molecule has more than max_frags fragments (pair%n_frag1
+! and pair%n_frag2 tell which).
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
    type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
    integer(IK), intent(in) :: max_frags
@@ -150,28 +150,28 @@ subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
    pair%bonds2 = bonds2
 
    ! Pad the smaller molecule with dummy atoms appended at the end
-   pair%n_atoms1 = size(atoms1)
-   pair%n_atoms2 = size(atoms2)
-   pair%n_padding = max(pair%n_atoms1, pair%n_atoms2)
+   pair%n_atom1 = size(atoms1)
+   pair%n_atom2 = size(atoms2)
+   pair%n_padding = max(pair%n_atom1, pair%n_atom2)
    call pad_atoms(pair%atoms1, pair%n_padding)
    call pad_atoms(pair%atoms2, pair%n_padding)
 
    ! Atom sets only ever contain real atoms
    if (heavy_flag) then
       ! Include only heavy atoms
-      call include_heavy_atoms(pair%atoms1(1:pair%n_atoms1), pair%atomset1)
-      call include_heavy_atoms(pair%atoms2(1:pair%n_atoms2), pair%atomset2)
+      call include_heavy_atoms(pair%atoms1(1:pair%n_atom1), pair%atomset1)
+      call include_heavy_atoms(pair%atoms2(1:pair%n_atom2), pair%atomset2)
    else
       ! Include all atoms
-      call include_all_atoms(pair%atoms1(1:pair%n_atoms1), pair%atomset1)
-      call include_all_atoms(pair%atoms2(1:pair%n_atoms2), pair%atomset2)
+      call include_all_atoms(pair%atoms1(1:pair%n_atom1), pair%atomset1)
+      call include_all_atoms(pair%atoms2(1:pair%n_atom2), pair%atomset2)
    end if
 
    ! Collect atom types in a partition
    call collect_atomtypes(pair%atoms1(pair%atomset1), pair%atoms2(pair%atomset2), pair%atomtypes)
 
    ! Abort if molecules are not isomers
-   if (any(pair%atomtypes%parts%n_items1 /= pair%atomtypes%parts%n_items2)) then
+   if (any(pair%atomtypes%parts%n_item1 /= pair%atomtypes%parts%n_item2)) then
       error_code = MOLALIGN_ERROR_NOT_ISOMERS
       return
    end if
@@ -187,8 +187,8 @@ subroutine set_bond_graphs(pair, error_code)
 
    ! Reset bonds, with tolerance bond_tol (padding atoms never get bonds)
    if (rebond_flag) then
-      call bonds_from_atoms(pair%atoms1(1:pair%n_atoms1), pair%bonds1)
-      call bonds_from_atoms(pair%atoms2(1:pair%n_atoms2), pair%bonds2)
+      call bonds_from_atoms(pair%atoms1(1:pair%n_atom1), pair%bonds1)
+      call bonds_from_atoms(pair%atoms2(1:pair%n_atom2), pair%bonds2)
    end if
 
    ! With usebondtype_flag, reject invalid bond types between included
@@ -211,9 +211,9 @@ subroutine set_bond_graphs(pair, error_code)
 
    ! Abort if either molecule has more fragments than allowed (counted on
    ! the bond graph of the included atoms, which is what the search uses)
-   pair%n_frags1 = count_fragments(pair%adjcs1)
-   pair%n_frags2 = count_fragments(pair%adjcs2)
-   if (pair%n_frags1 > pair%max_frags .or. pair%n_frags2 > pair%max_frags) then
+   pair%n_frag1 = count_fragments(pair%adjcs1)
+   pair%n_frag2 = count_fragments(pair%adjcs2)
+   if (pair%n_frag1 > pair%max_frags .or. pair%n_frag2 > pair%max_frags) then
       error_code = MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
       return
    end if
@@ -336,7 +336,7 @@ subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
    integer(IK), dimension(:), allocatable, intent(out) :: full_mapping1
 
    call complete_mapping(pair%atomset1, pair%atomset2, mapping1, pair%atoms1, pair%atoms2, &
-         pair%n_atoms1, pair%n_atoms2, pair%bonds1, pair%bonds2, pair%full_coords1, full_coords2r, &
+         pair%n_atom1, pair%n_atom2, pair%bonds1, pair%bonds2, pair%full_coords1, full_coords2r, &
          full_mapping1)
 end subroutine
 
@@ -356,11 +356,11 @@ subroutine stop_on_pair_error(pair, error_code)
    else if (error_code == MOLALIGN_ERROR_INVALID_BOND_TYPE) then
       write (stderr, '(A)') 'Invalid bond type between compared atoms'
    else if (error_code == MOLALIGN_ERROR_TOO_MANY_FRAGMENTS) then
-      if (pair%n_frags1 > pair%max_frags) then
-         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frags1, &
+      if (pair%n_frag1 > pair%max_frags) then
+         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frag1, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
       else
-         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frags2, &
+         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frag2, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
       end if
    else if (error_code == MOLALIGN_ERROR_ATOM_TYPE_MISMATCH) then

@@ -47,8 +47,8 @@ end type
 type :: register_t
    logical(LK) :: overflow     ! some minimum did not fit in records
    integer(IK) :: total_steps
-   integer(IK) :: n_trials
-   integer(IK) :: n_records  ! occupied records
+   integer(IK) :: n_trial
+   integer(IK) :: n_record  ! occupied records
    type(record_t), dimension(:), allocatable :: records
 end type
 
@@ -68,8 +68,8 @@ end subroutine
 subroutine reset_register(register)
    type(register_t), intent(inout) :: register
 
-   register%n_records = 0
-   register%n_trials = 0
+   register%n_record = 0
+   register%n_trial = 0
    register%total_steps = 0
    register%overflow = .FALSE.
    register%records%freq = 0
@@ -92,11 +92,11 @@ subroutine insert_record_mapping(register, mapping1, steps, rotation, mapdiff, m
    integer(IK) :: i, insert_pos
    logical(LK) :: opened
 
-   register%n_trials = register%n_trials + 1
+   register%n_trial = register%n_trial + 1
    register%total_steps = register%total_steps + steps
 
    ! Known permutation
-   do i = 1, register%n_records
+   do i = 1, register%n_record
       record => register%records(i)
       if (all(mapping1 == record%mapping1)) then
          call count_visit(record, steps)
@@ -134,13 +134,13 @@ subroutine insert_record_moldiff(register, moldiffs, mapping1, steps, rotation, 
    integer(IK) :: i, insert_pos, mapdiff
    logical(LK) :: opened
 
-   register%n_trials = register%n_trials + 1
+   register%n_trial = register%n_trial + 1
    register%total_steps = register%total_steps + steps
 
    mapdiff = size(moldiffs, 2)
 
    ! Known set of differing bonds
-   do i = 1, register%n_records
+   do i = 1, register%n_record
       record => register%records(i)
       if (mapdiff /= record%mapdiff) cycle
       if (any(moldiffs(1, :) /= record%moldiffs(1, :))) cycle
@@ -192,7 +192,7 @@ end subroutine
 pure function rank_position(register, mapdiff, mapdist) result(pos)
 ! Position of a new record among the occupied ones, ranked by mapdiff and
 ! then by mapdist: before the first record it beats, after all records it
-! ties with. n_records + 1 when it beats none.
+! ties with. n_record + 1 when it beats none.
    type(register_t), intent(in) :: register
    integer(IK), intent(in) :: mapdiff
    real(RK), intent(in) :: mapdist
@@ -200,8 +200,8 @@ pure function rank_position(register, mapdiff, mapdist) result(pos)
    ! Local variables
    integer(IK) :: i
 
-   pos = register%n_records + 1
-   do i = 1, register%n_records
+   pos = register%n_record + 1
+   do i = 1, register%n_record
       if (mapdiff < register%records(i)%mapdiff .or. &
           (mapdiff == register%records(i)%mapdiff .and. &
            mapdist < register%records(i)%mapdist)) then
@@ -229,12 +229,12 @@ subroutine open_slot(register, pos, opened)
       return
    end if
 
-   do j = min(register%n_records, size(register%records) - 1), pos, -1
+   do j = min(register%n_record, size(register%records) - 1), pos, -1
       register%records(j + 1) = register%records(j)
    end do
 
-   if (register%n_records < size(register%records)) then
-      register%n_records = register%n_records + 1
+   if (register%n_record < size(register%records)) then
+      register%n_record = register%n_record + 1
    else
       register%overflow = .TRUE.
    end if
@@ -247,10 +247,10 @@ subroutine remove_record(register, pos)
    ! Local variables
    integer(IK) :: j
 
-   do j = pos, register%n_records - 1
+   do j = pos, register%n_record - 1
       register%records(j) = register%records(j + 1)
    end do
-   register%n_records = register%n_records - 1
+   register%n_record = register%n_record - 1
 end subroutine
 
 subroutine print_records(register)
@@ -263,7 +263,7 @@ subroutine print_records(register)
    line = repeat('-', 39)
    write (stdout, '(2x,a,4x,a,5x,a,4x,a,5x,a,6x,a)') '#', 'Freq', 'Steps', 'Δadj', 'Δxyz'
    write (stdout, '(a)') line
-   do i = 1, register%n_records
+   do i = 1, register%n_record
       record = register%records(i)
       write (stdout, '(i3,4x,i4,4x,f5.1,3x,i4,4x,f8.4)') &
          i, record%freq, record%steps, record%mapdiff, record%mapdist
@@ -271,13 +271,13 @@ subroutine print_records(register)
    write (stdout, '(a)') line
 
    write (stdout, *)
-   write (stdout, '(a,1x,i0)') 'Random trials:', register%n_trials
+   write (stdout, '(a,1x,i0)') 'Random trials:', register%n_trial
    write (stdout, '(a,1x,i0)') 'Minimization steps:', register%total_steps
 
    if (register%overflow) then
-      write (stdout, '(a,1x,i0)') 'Visited local minima: >', register%n_records
+      write (stdout, '(a,1x,i0)') 'Visited local minima: >', register%n_record
    else
-      write (stdout, '(a,1x,i0)') 'Visited local minima:', register%n_records
+      write (stdout, '(a,1x,i0)') 'Visited local minima:', register%n_record
    end if
 
    write (stdout, *)

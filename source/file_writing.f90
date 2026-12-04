@@ -112,14 +112,14 @@ subroutine write_xyz(unit, title, atoms, bonds, mapping1)
    integer(IK), dimension(:), intent(in) :: mapping1
    ! Local variables
    type(atom_t) :: iatom
-   integer(IK) :: n_atoms, i
+   integer(IK) :: n_atom, i
 
-   n_atoms = size(atoms)
+   n_atom = size(atoms)
 
-   write (unit, '(I0)') n_atoms
+   write (unit, '(I0)') n_atom
    write (unit, '(A)') title
 
-   do i = 1, n_atoms
+   do i = 1, n_atom
       iatom = atoms(mapping1(i))
       write (unit, '(A,3(2X,F12.6))') element_symbol(iatom%elnum), iatom%coords
    end do
@@ -136,12 +136,12 @@ subroutine write_sdf(unit, title, atoms, bonds, mapping1)
    type(atom_t) :: iatom
    integer(IK), dimension(:), allocatable :: mapping2
    integer(IK) :: atomidx1, atomidx2, bondtype
-   integer(IK) :: n_atoms, n_bonds, i
+   integer(IK) :: n_atom, n_bond, i
 
    mapping2 = inverse_permutation(mapping1)
 
-   n_atoms = size(atoms)
-   n_bonds = size(bonds)
+   n_atom = size(atoms)
+   n_bond = size(bonds)
 
    ! Header block (3 lines)
    if (title /= '') then
@@ -154,11 +154,11 @@ subroutine write_sdf(unit, title, atoms, bonds, mapping1)
 
    ! Counts line (V2000): aaabbblllfffcccsssxxxrrrpppiiimmmvvvvvv
    write (unit, '(I3,I3,I3,I3,I3,I3,I3,I3,I3,I3,I3,A6)') &
-      n_atoms, n_bonds, 0, 0, 0, 0, 0, 0, 0, 0, 999, ' V2000'
+      n_atom, n_bond, 0, 0, 0, 0, 0, 0, 0, 0, 999, ' V2000'
 
    ! Atom block
    ! Format: xxxxx.xxxxyyyyy.yyyyzzzzz.zzzz aaaddcccssshhhbbbvvvHHHrrriiimmmnnneee
-   do i = 1, n_atoms
+   do i = 1, n_atom
       iatom = atoms(mapping1(i))
       write (unit, '(3F10.4,1X,A3,I2,11I3)') &
          iatom%coords, element_symbol(iatom%elnum), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -194,12 +194,12 @@ subroutine write_mol2(unit, title, atoms, bonds, mapping1)
    integer(IK), dimension(:), allocatable :: mapping2
    character(4) :: bondtype, atomtype
    integer(IK) :: atomidx1, atomidx2
-   integer(IK) :: n_atoms, n_bonds, bond_id, i
+   integer(IK) :: n_atom, n_bond, bond_id, i
 
    mapping2 = inverse_permutation(mapping1)
 
-   n_atoms = size(atoms)
-   n_bonds = size(bonds)
+   n_atom = size(atoms)
+   n_bond = size(bonds)
 
    write (unit, '(A)') '@<TRIPOS>MOLECULE'
    if (title /= '') then
@@ -207,12 +207,12 @@ subroutine write_mol2(unit, title, atoms, bonds, mapping1)
    else
       write (unit, '(A)') 'Untitled'
    end if
-   write (unit, '(5(I4,1X))') n_atoms, n_bonds, 0, 0, 0
+   write (unit, '(5(I4,1X))') n_atom, n_bond, 0, 0, 0
    write (unit, '(A)') 'SMALL'
    write (unit, '(A)') 'NO_CHARGES'
 
    write (unit, '(A)') '@<TRIPOS>ATOM'
-   do i = 1, n_atoms
+   do i = 1, n_atom
       iatom = atoms(mapping1(i))
       select case (iatom%elnum)
       case (PADDING_ELNUM)

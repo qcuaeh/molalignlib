@@ -77,7 +77,7 @@ end type
 ! plain part_list_t; node_link_t and level_t hold one in their parts
 ! component.
 type, public :: part_list_t
-   integer(IK) :: n_parts = 0
+   integer(IK) :: n_part = 0
    type(partref_node_t), pointer :: first_partref => null()
    type(partref_node_t), pointer :: last_partref => null()
 end type
@@ -99,10 +99,10 @@ type, public :: level_t
 end type
 
 ! Sequence of refinement levels of a partition, such as hna_chain.
-! n_atoms1 and n_atoms2 size the vertex directories of its levels.
+! n_atom1 and n_atom2 size the vertex directories of its levels.
 type, public :: level_chain_t
-   integer(IK) :: n_atoms1 = 0
-   integer(IK) :: n_atoms2 = 0
+   integer(IK) :: n_atom1 = 0
+   integer(IK) :: n_atom2 = 0
    type(level_t), pointer :: first_level => null()
    type(level_t), pointer :: last_level => null()
 end type
@@ -111,8 +111,8 @@ end type
 ! individualized at the node (null for the root).
 type, public :: assignment_node_t
    logical(LK) :: is_root = .FALSE.
-   integer(IK) :: n_links = 0
-   integer(IK) :: n_children = 0
+   integer(IK) :: n_link = 0
+   integer(IK) :: n_child = 0
    type(assignment_node_t), pointer :: first_child => null()
    type(assignment_node_t), pointer :: last_child => null()
    type(assignment_node_t), pointer :: next_sibling => null()
@@ -125,9 +125,9 @@ end type
 type, public :: partition_node_t
    integer(IK) :: depth = 0
    integer(IK) :: global_idx = 0
-   integer(IK) :: n_items1 = 0
-   integer(IK) :: n_items2 = 0
-   integer(IK) :: n_children = 0
+   integer(IK) :: n_item1 = 0
+   integer(IK) :: n_item2 = 0
+   integer(IK) :: n_child = 0
    integer(IK), pointer :: total_parts => null()
    type(item_node_t), pointer :: first_item1 => null()
    type(item_node_t), pointer :: first_item2 => null()
@@ -237,7 +237,7 @@ function new_child_part(parent_part) result(child_part)
       parent_part%last_child_part%next_sibling_part => child_part
    end if
    parent_part%last_child_part => child_part
-   parent_part%n_children = parent_part%n_children + 1
+   parent_part%n_child = parent_part%n_child + 1
 end function
 
 subroutine link_part(list, part)
@@ -256,7 +256,7 @@ subroutine link_part(list, part)
       list%last_partref%nextref => newref
    end if
    list%last_partref => newref
-   list%n_parts = list%n_parts + 1
+   list%n_part = list%n_part + 1
 end subroutine
 
 subroutine add_new_item1(part, idx)
@@ -274,7 +274,7 @@ subroutine add_new_item1(part, idx)
       part%last_item1%next_item => new_item
    end if
    part%last_item1 => new_item
-   part%n_items1 = part%n_items1 + 1
+   part%n_item1 = part%n_item1 + 1
 end subroutine
 
 subroutine add_new_item2(part, idx)
@@ -292,7 +292,7 @@ subroutine add_new_item2(part, idx)
       part%last_item2%next_item => new_item
    end if
    part%last_item2 => new_item
-   part%n_items2 = part%n_items2 + 1
+   part%n_item2 = part%n_item2 + 1
 end subroutine
 
 subroutine copy_part_items(orig, dest)
@@ -363,7 +363,7 @@ recursive subroutine delete_node_children(parent_node)
 
    parent_node%first_child => null()
    parent_node%last_child => null()
-   parent_node%n_children = 0
+   parent_node%n_child = 0
 end subroutine
 
 subroutine clear_part_list(list)
@@ -381,7 +381,7 @@ subroutine clear_part_list(list)
 
    list%first_partref => null()
    list%last_partref => null()
-   list%n_parts = 0
+   list%n_part = 0
 end subroutine
 
 subroutine delete_level_chain(chain)
@@ -462,15 +462,15 @@ subroutine deallocate_items(first_item)
    first_item => null()
 end subroutine
 
-function new_level_chain(n_atoms1, n_atoms2) result(chain)
-! Empty level chain whose vertex directories hold n_atoms1 and n_atoms2
+function new_level_chain(n_atom1, n_atom2) result(chain)
+! Empty level chain whose vertex directories hold n_atom1 and n_atom2
 ! atoms
-   integer(IK), intent(in) :: n_atoms1, n_atoms2
+   integer(IK), intent(in) :: n_atom1, n_atom2
    type(level_chain_t), pointer :: chain
 
    allocate(chain)
-   chain%n_atoms1 = n_atoms1
-   chain%n_atoms2 = n_atoms2
+   chain%n_atom1 = n_atom1
+   chain%n_atom2 = n_atom2
 end function
 
 function add_level(chain) result(level)
@@ -480,8 +480,8 @@ function add_level(chain) result(level)
 
    allocate(level)
    ! Every entry starts null (default initialization of part_nodeptr_t)
-   allocate(level%itemdir1(chain%n_atoms1))
-   allocate(level%itemdir2(chain%n_atoms2))
+   allocate(level%itemdir1(chain%n_atom1))
+   allocate(level%itemdir2(chain%n_atom2))
 
    if (.not. associated(chain%first_level)) then
       chain%first_level => level
@@ -512,7 +512,7 @@ subroutine add_link(node)
       node%last_link%next_link => link
    end if
    node%last_link => link
-   node%n_links = node%n_links + 1
+   node%n_link = node%n_link + 1
 end subroutine
 
 function find_child_part(part, signature) result(child_part)
@@ -549,14 +549,14 @@ function chain_from_partition(partition, partition_tree) result(chain)
    chain => new_level_chain(size(partition%itemdir1), size(partition%itemdir2))
    first_level => add_level(chain)
 
-   do i = 1, partition%n_parts
+   do i = 1, partition%n_part
       new_part => new_child_part(partition_tree)
 
-      do j = 1, partition%parts(i)%n_items1
+      do j = 1, partition%parts(i)%n_item1
          call add_new_item1(new_part, partition%parts(i)%items1(j))
       end do
 
-      do j = 1, partition%parts(i)%n_items2
+      do j = 1, partition%parts(i)%n_item2
          call add_new_item2(new_part, partition%parts(i)%items2(j))
       end do
 
@@ -582,7 +582,7 @@ function new_child_node(node, split_part) result(new_node)
    end if
    node%last_child => new_node
 
-   node%n_children = node%n_children + 1
+   node%n_child = node%n_child + 1
 end function
 
 subroutine add_branch_part(list, part)
@@ -593,7 +593,7 @@ subroutine add_branch_part(list, part)
    type(partition_node_t), target, intent(in) :: part
    type(partref_node_t), pointer :: partref, prevref, newref
 
-   if (part%n_items1 < 2) return
+   if (part%n_item1 < 2) return
 
    allocate(newref)
    newref%part => part
@@ -604,7 +604,7 @@ subroutine add_branch_part(list, part)
    prevref => null()
 
    do while (associated(partref))
-      if (part%n_items1 <= partref%part%n_items1) then
+      if (part%n_item1 <= partref%part%n_item1) then
          exit
       end if
       prevref => partref
@@ -623,7 +623,7 @@ subroutine add_branch_part(list, part)
       list%last_partref => newref
    end if
 
-   list%n_parts = list%n_parts + 1
+   list%n_part = list%n_part + 1
 end subroutine
 
 subroutine update_itemdir(level, part)
@@ -654,7 +654,7 @@ function is_partition_uneven(list) result(uneven)
    uneven = .FALSE.
    partref => list%first_partref
    do while (associated(partref))
-      if (partref%part%n_items1 /= partref%part%n_items2) then
+      if (partref%part%n_item1 /= partref%part%n_item2) then
          uneven = .TRUE.
          return
       end if

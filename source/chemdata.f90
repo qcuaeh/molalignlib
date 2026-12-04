@@ -20,9 +20,9 @@ use str_utils
 implicit none
 
 integer(IK), parameter :: symlen = 3 ! Symbol length
-! Element tables are indexed 1:n_elems, so every element's index equals its
+! Element tables are indexed 1:n_elem, so every element's index equals its
 ! atomic number. There is no dummy element: the readers drop dummy atoms.
-integer(IK), parameter :: n_elems = 104
+integer(IK), parameter :: n_elem = 104
 ! Element number of the padding atoms appended by molecule::pad_atoms. It
 ! is not an element and must never index the tables below; padding atoms
 ! are never included in the comparison, and element_symbol names them X.
@@ -31,7 +31,7 @@ integer(IK), parameter :: PADDING_ELNUM = 0
 real(RK) :: bond_tol
 
 ! Element symbols
-character(symlen), parameter :: atomic_symbols(n_elems) = [ &
+character(symlen), parameter :: atomic_symbols(n_elem) = [ &
 'H ', &
 'He', &
 'Li', &
@@ -140,7 +140,7 @@ character(symlen), parameter :: atomic_symbols(n_elems) = [ &
 
 ! Standard atomic masses
 ! Source: mendeleev Python library
-real(RK), parameter :: atomic_masses(n_elems) = [ &
+real(RK), parameter :: atomic_masses(n_elem) = [ &
 1.0, &  ! H
 4.0, &  ! He
 6.9, &  ! Li
@@ -249,7 +249,7 @@ real(RK), parameter :: atomic_masses(n_elems) = [ &
 
 ! Atomic covalent radii (Angstrom)
 ! Source: mendeleev Python library
-real(RK), parameter :: covalent_radii(n_elems) = [ &
+real(RK), parameter :: covalent_radii(n_elem) = [ &
 0.32, &  ! H
 0.46, &  ! He
 1.33, &  ! Li
@@ -358,7 +358,7 @@ real(RK), parameter :: covalent_radii(n_elems) = [ &
 
 ! Atomic Van der Waals radii (Angstrom)
 ! Source: mendeleev Python library
-real(RK), parameter :: vdw_radii(n_elems) = [ &
+real(RK), parameter :: vdw_radii(n_elem) = [ &
 1.10, &  ! H
 1.40, &  ! He
 1.82, &  ! Li
@@ -468,7 +468,7 @@ real(RK), parameter :: vdw_radii(n_elems) = [ &
 contains
 
 function element_symbol(elnum) result(symbol)
-! Element symbol of an element number in 1:n_elems, or X for a padding
+! Element symbol of an element number in 1:n_elem, or X for a padding
 ! atom (PADDING_ELNUM), as written to output files
    integer(IK), intent(in) :: elnum
    character(symlen) :: symbol

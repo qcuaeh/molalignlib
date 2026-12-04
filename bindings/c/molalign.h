@@ -84,18 +84,18 @@ enum molalign_error_code {
  *
  * Molecule data is passed as flat arrays; the library performs no file I/O.
  *
- * @param n_atoms1      Number of atoms in molecule 1
- * @param atom_data1    Packed atom data, length n_atoms1*2:
+ * @param n_atom1      Number of atoms in molecule 1
+ * @param atom_data1    Packed atom data, length n_atom1*2:
  *                       [elnum0, label0, elnum1, label1, ...]
  *                       elnum is the atomic number, 1 to 104 (104 =
  *                       Lennard-Jones "LJ"). There is no dummy element:
  *                       leave dummy atoms out of the arrays.
  *                       label = 0 means unlabelled; labels only matter
  *                       with useatomlabel_flag=true.
- * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atoms1*3
- * @param n_atoms2      Number of atoms in molecule 2
- * @param atom_data2    Packed atom data, length n_atoms2*2 (same layout)
- * @param coords2       Coordinates, row-major [x0,y0,z0,...], length n_atoms2*3
+ * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atom1*3
+ * @param n_atom2      Number of atoms in molecule 2
+ * @param atom_data2    Packed atom data, length n_atom2*2 (same layout)
+ * @param coords2       Coordinates, row-major [x0,y0,z0,...], length n_atom2*3
  *
  * @param align_flag    Optimally rotate and translate molecule 2 onto molecule 1
  * @param remap_flag    Find the atom permutation that minimises the RMSD
@@ -123,16 +123,16 @@ enum molalign_error_code {
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
- *                       regardless of this value (see n_records).
+ *                       regardless of this value (see n_record).
  *
  * @param rmsd_list     [out] RMSD of each returned record, length max_records.
- *                            Only the first *n_records entries are valid.
+ *                            Only the first *n_record entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_records*n_padding, n_padding = max(n_atoms1, n_atoms2).
+ *                            max_records*n_padding, n_padding = max(n_atom1, n_atom2).
  *                            Record i (0-based) occupies
  *                            mapping_list[i*n_padding .. i*n_padding + n_padding - 1].
  *                            Same padding convention as confo_rmsd:
- *                            values >= n_atoms2 are padding atoms of cluster 2.
+ *                            values >= n_atom2 are padding atoms of cluster 2.
  *                            Sizes can only differ when heavy_flag=true.
  *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
@@ -144,7 +144,7 @@ enum molalign_error_code {
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
  *                            Caller allocates >= max_records*16.
- * @param n_records   [out] Actual number of records written (<= max_records)
+ * @param n_record   [out] Actual number of records written (<= max_records)
  * @param error_code    [out] A value from enum molalign_error_code
  *                            (above): MOLALIGN_SUCCESS,
  *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
@@ -157,15 +157,15 @@ enum molalign_error_code {
  *                            remap_flag=true).
  */
 void ato_rmsd(
-    int n_atoms1, const int *atom_data1, const double *coords1,
-    int n_atoms2, const int *atom_data2, const double *coords2,
+    int n_atom1, const int *atom_data1, const double *coords1,
+    int n_atom2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
     bool prune_flag, double prune_tol, int min_freq, int max_trials,
     int max_records,
     double *rmsd_list, int *mapping_list,
-    double *transform_list, int *n_records, int *error_code);
+    double *transform_list, int *n_record, int *error_code);
 
 /**
  * Calculate the symmetry-corrected RMSD between two molecular conformers,
@@ -179,27 +179,27 @@ void ato_rmsd(
  *
  * Molecule data is passed as flat arrays; the library performs no file I/O.
  *
- * @param n_atoms1      Number of atoms in molecule 1
- * @param atom_data1    Packed atom data, length n_atoms1*2:
+ * @param n_atom1      Number of atoms in molecule 1
+ * @param atom_data1    Packed atom data, length n_atom1*2:
  *                       [elnum0, label0, elnum1, label1, ...]
  *                       elnum is the atomic number, 1 to 104 (104 =
  *                       Lennard-Jones "LJ"). There is no dummy element:
  *                       leave dummy atoms out of the arrays.
  *                       label = 0 means unlabelled; labels only matter
  *                       with useatomlabel_flag=true.
- * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atoms1*3
- * @param n_bonds1      Number of bonds in molecule 1 (may be 0 when rebond_flag=true)
- * @param bond_data1    Flat bond array [a1,a2,type,...], 1-based, length n_bonds1*3.
+ * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atom1*3
+ * @param n_bond1      Number of bonds in molecule 1 (may be 0 when rebond_flag=true)
+ * @param bond_data1    Flat bond array [a1,a2,type,...], 1-based, length n_bond1*3.
  *                      Every entry is a bond. type is a bond type code (see
  *                      "Bond types" above). It is only used when
  *                      usebondtype_flag=true, and then the labels are
  *                      compared literally, never interpreted; otherwise
  *                      any value is accepted.
- * @param n_atoms2      Number of atoms in molecule 2
- * @param atom_data2    Packed atom data, length n_atoms2*2 (same layout)
- * @param coords2       Coordinates, row-major [x0,y0,z0,...], length n_atoms2*3
- * @param n_bonds2      Number of bonds in molecule 2 (may be 0 when rebond_flag=true)
- * @param bond_data2    Flat bond array [a1,a2,type,...], 1-based, length n_bonds2*3
+ * @param n_atom2      Number of atoms in molecule 2
+ * @param atom_data2    Packed atom data, length n_atom2*2 (same layout)
+ * @param coords2       Coordinates, row-major [x0,y0,z0,...], length n_atom2*3
+ * @param n_bond2      Number of bonds in molecule 2 (may be 0 when rebond_flag=true)
+ * @param bond_data2    Flat bond array [a1,a2,type,...], 1-based, length n_bond2*3
  *
  * @param align_flag    Optimally rotate and translate molecule 2 onto molecule 1
  * @param remap_flag    Find the atom permutation that minimises the RMSD
@@ -253,23 +253,23 @@ void ato_rmsd(
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
- *                       regardless of this value (see n_records).
+ *                       regardless of this value (see n_record).
  *
  * @param rmsd_list     [out] RMSD of each returned record, length max_records.
- *                            Only the first *n_records entries are valid.
+ *                            Only the first *n_record entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
  *                            max_records*n_padding, where
- *                            n_padding = max(n_atoms1, n_atoms2). Record i (0-based)
+ *                            n_padding = max(n_atom1, n_atom2). Record i (0-based)
  *                            occupies mapping_list[i*n_padding .. i*n_padding + n_padding - 1]
  *                            and is a permutation of 0..n_padding-1: entry j is
  *                            the atom of molecule 2 placed on line j of
  *                            molecule 1. The smaller molecule is padded with
  *                            padding atoms appended after its real atoms, so
- *                            values >= n_atoms2 denote padding atoms of
- *                            molecule 2, and entries j >= n_atoms1 hold the
+ *                            values >= n_atom2 denote padding atoms of
+ *                            molecule 2, and entries j >= n_atom1 hold the
  *                            extra atoms of molecule 2. The sizes can only
  *                            differ when heavy_flag=true; otherwise
- *                            n_padding == n_atoms1.
+ *                            n_padding == n_atom1.
  *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
  *                            length max_records*16. Record i occupies
@@ -280,7 +280,7 @@ void ato_rmsd(
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
  *                            Caller allocates >= max_records*16.
- * @param n_records   [out] Actual number of records written (<= max_records)
+ * @param n_record   [out] Actual number of records written (<= max_records)
  * @param error_code    [out] A value from enum molalign_error_code
  *                            (above): MOLALIGN_SUCCESS,
  *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
@@ -299,10 +299,10 @@ void ato_rmsd(
  *                            remap_flag=true).
  */
 void confo_rmsd(
-    int n_atoms1, const int *atom_data1, const double *coords1,
-    int n_bonds1, const int *bond_data1,
-    int n_atoms2, const int *atom_data2, const double *coords2,
-    int n_bonds2, const int *bond_data2,
+    int n_atom1, const int *atom_data1, const double *coords1,
+    int n_bond1, const int *bond_data1,
+    int n_atom2, const int *atom_data2, const double *coords2,
+    int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
     bool usebondtype_flag,
@@ -310,7 +310,7 @@ void confo_rmsd(
     int min_freq, int max_trials, int max_frags,
     int max_records,
     double *rmsd_list, int *mapping_list,
-    double *transform_list, int *n_records, int *error_code);
+    double *transform_list, int *n_record, int *error_code);
 
 #ifdef __cplusplus
 }

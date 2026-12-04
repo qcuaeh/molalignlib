@@ -48,7 +48,7 @@ subroutine parse_label(label, elnum, group, is_dummy)
    logical(LK), intent(out) :: is_dummy
    ! Local variables
    character(:), allocatable :: normalized_label, elsym
-   character(symlen), dimension(n_elems) :: normalized_atomic_symbols
+   character(symlen), dimension(n_elem) :: normalized_atomic_symbols
    integer(IK) :: pos, z
 
    elnum = 0
@@ -75,8 +75,8 @@ subroutine parse_label(label, elnum, group, is_dummy)
       return
    end if
 
-   ! atomic_symbols is indexed 1:n_elems, so z is the element number
-   do z = 1, n_elems
+   ! atomic_symbols is indexed 1:n_elem, so z is the element number
+   do z = 1, n_elem
       if (elsym == normalized_atomic_symbols(z)) then
          elnum = z
          return
@@ -210,14 +210,14 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
    type(atom_t), dimension(:), allocatable :: real_atoms
    type(bond_t), dimension(:), allocatable :: real_bonds
    integer(IK), dimension(:), allocatable :: newidx
-   integer(IK) :: n_atoms, n_real, n_bonds, i, a1, a2
+   integer(IK) :: n_atom, n_real, n_bond, i, a1, a2
 
-   n_atoms = size(atoms)
+   n_atom = size(atoms)
 
    ! New index of every atom of the file (0 for dummy atoms)
-   allocate (newidx(n_atoms))
+   allocate (newidx(n_atom))
    n_real = 0
-   do i = 1, n_atoms
+   do i = 1, n_atom
       if (is_dummy(i)) then
          newidx(i) = 0
       else
@@ -232,29 +232,29 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
    end if
 
    allocate (real_atoms(n_real))
-   do i = 1, n_atoms
+   do i = 1, n_atom
       if (newidx(i) > 0) real_atoms(newidx(i)) = atoms(i)
    end do
 
    allocate (real_bonds(size(bonds)))
-   n_bonds = 0
+   n_bond = 0
    do i = 1, size(bonds)
       if (.not. is_bond(i)) cycle
       a1 = bonds(i)%atomidx1
       a2 = bonds(i)%atomidx2
-      if (a1 < 1 .or. a1 > n_atoms .or. a2 < 1 .or. a2 > n_atoms) then
+      if (a1 < 1 .or. a1 > n_atom .or. a2 < 1 .or. a2 > n_atom) then
          write (stderr, '(A,1X,A)') 'Bond to a nonexistent atom in', fmtname
          stop
       end if
       if (newidx(a1) == 0 .or. newidx(a2) == 0) cycle
-      n_bonds = n_bonds + 1
-      real_bonds(n_bonds)%atomidx1 = newidx(a1)
-      real_bonds(n_bonds)%atomidx2 = newidx(a2)
-      real_bonds(n_bonds)%bondtype = bonds(i)%bondtype
+      n_bond = n_bond + 1
+      real_bonds(n_bond)%atomidx1 = newidx(a1)
+      real_bonds(n_bond)%atomidx2 = newidx(a2)
+      real_bonds(n_bond)%bondtype = bonds(i)%bondtype
    end do
 
    call move_alloc(real_atoms, atoms)
-   bonds = real_bonds(1:n_bonds)
+   bonds = real_bonds(1:n_bond)
 end subroutine
 
 subroutine check_read(stat, fmtname)
@@ -307,11 +307,11 @@ subroutine find_exact_line(unit, fmtname, marker)
    end do
 end subroutine
 
-subroutine check_atom_count(n_atoms)
+subroutine check_atom_count(n_atom)
 ! Stop when a file declares no atoms
-   integer(IK), intent(in) :: n_atoms
+   integer(IK), intent(in) :: n_atom
 
-   if (n_atoms <= 0) then
+   if (n_atom <= 0) then
       write (stderr, '(A)') 'File contains no atoms'
       stop
    end if
@@ -390,23 +390,23 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    character(LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy
    logical(LK), dimension(0) :: is_bond
-   integer(IK) :: i, n_atoms, stat
+   integer(IK) :: i, n_atom, stat
    real(RK) :: coords(3)
 
    ! Read number of atoms
-   read (unit, *, iostat=stat) n_atoms
+   read (unit, *, iostat=stat) n_atom
    call check_read(stat, FMTNAME)
-   call check_atom_count(n_atoms)
+   call check_atom_count(n_atom)
 
-   allocate (atoms(n_atoms))
-   allocate (is_dummy(n_atoms))
+   allocate (atoms(n_atom))
+   allocate (is_dummy(n_atom))
    allocate (bonds(0))
 
    ! Read title line
    call read_line(unit, FMTNAME, buffer)
    title = trim(buffer)
 
-   do i = 1, n_atoms
+   do i = 1, n_atom
       read (unit,*,iostat=stat) label, coords
       call check_read(stat, FMTNAME)
       call set_atom(atoms(i), label, coords, is_dummy(i))
@@ -485,17 +485,17 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    character(LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
    integer(IK) :: atomidx1, atomidx2, bondtype
-   integer(IK) :: n_atoms, n_bonds, stat, i
+   integer(IK) :: n_atom, n_bond, stat, i
 
    ! Parse counts from V2000 format (two I3 fields)
-   read (counts_line(1:6), '(2I3)', iostat=stat) n_atoms, n_bonds
+   read (counts_line(1:6), '(2I3)', iostat=stat) n_atom, n_bond
    call check_read(stat, FMTNAME)
-   call check_atom_count(n_atoms)
+   call check_atom_count(n_atom)
 
-   allocate (atoms(n_atoms))
-   allocate (is_dummy(n_atoms))
+   allocate (atoms(n_atom))
+   allocate (is_dummy(n_atom))
    ! Read atom block (coordinates in three F10.4 fields, symbol in 32:34)
-   do i = 1, n_atoms
+   do i = 1, n_atom
       call read_line(unit, FMTNAME, buffer)
       read (buffer(1:30), '(3F10.4)', iostat=stat) coords
       call check_read(stat, FMTNAME)
@@ -505,9 +505,9 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    end do
 
    ! Read bond block (atoms and bond type number in three I3 fields)
-   allocate (bonds(n_bonds))
-   allocate (is_bond(n_bonds))
-   do i = 1, n_bonds
+   allocate (bonds(n_bond))
+   allocate (is_bond(n_bond))
+   do i = 1, n_bond
       call read_line(unit, FMTNAME, buffer)
       read (buffer(1:9), '(3I3)', iostat=stat) atomidx1, atomidx2, bondtype
       call check_read(stat, FMTNAME)
@@ -532,7 +532,7 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    character(LINE_LEN) :: entry_id
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
    real(RK) :: coords(3)
-   integer(IK) :: n_atoms, n_bonds, stat, i, pos
+   integer(IK) :: n_atom, n_bond, stat, i, pos
    integer(IK) :: bondtype, atomidx1, atomidx2
    character(3) :: label
 
@@ -540,22 +540,22 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    call find_line_containing(unit, FMTNAME, 'BEGIN CTAB', buffer)
 
    ! Find COUNTS line in V3000 format
-   ! Parse: M  V30 COUNTS n_atoms n_bonds ...
+   ! Parse: M  V30 COUNTS n_atom n_bond ...
    call find_line_containing(unit, FMTNAME, 'COUNTS', buffer)
    pos = index(buffer, 'COUNTS')
-   read (buffer(pos+6:), *, iostat=stat) n_atoms, n_bonds
+   read (buffer(pos+6:), *, iostat=stat) n_atom, n_bond
    call check_read(stat, FMTNAME)
-   call check_atom_count(n_atoms)
+   call check_atom_count(n_atom)
 
-   allocate (atoms(n_atoms))
-   allocate (is_dummy(n_atoms))
+   allocate (atoms(n_atom))
+   allocate (is_dummy(n_atom))
 
    ! Find BEGIN ATOM
    call find_line_containing(unit, FMTNAME, 'BEGIN ATOM', buffer)
 
    ! Read atoms in V3000 format
    ! Format: M  V30 atom_id element_symbol x y z charge ...
-   do i = 1, n_atoms
+   do i = 1, n_atom
       call read_line(unit, FMTNAME, buffer)
       pos = index(buffer, 'V30')
       read (buffer(pos+3:), *, iostat=stat) entry_id, label, coords
@@ -566,15 +566,15 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    ! Find END ATOM
    call find_line_containing(unit, FMTNAME, 'END ATOM', buffer)
 
-   allocate (bonds(n_bonds))
-   allocate (is_bond(n_bonds))
-   if (n_bonds > 0) then
+   allocate (bonds(n_bond))
+   allocate (is_bond(n_bond))
+   if (n_bond > 0) then
       ! Find BEGIN BOND
       call find_line_containing(unit, FMTNAME, 'BEGIN BOND', buffer)
 
       ! Read bonds in V3000 format
       ! Format: M  V30 bond_id type atom1 atom2 ...
-      do i = 1, n_bonds
+      do i = 1, n_bond
          call read_line(unit, FMTNAME, buffer)
          pos = index(buffer, 'V30')
          read (buffer(pos+3:), *, iostat=stat) entry_id, bondtype, atomidx1, atomidx2
@@ -606,7 +606,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    character(LINE_LEN) :: buffer
    character(:), allocatable :: token
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
-   integer(IK) :: n_atoms, n_bonds, stat
+   integer(IK) :: n_atom, n_bond, stat
    integer(IK) :: i, j, pos, atomidx1, atomidx2
 
    ! Find @<TRIPOS>MOLECULE section
@@ -617,19 +617,19 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    title = trim(buffer)
 
    ! Read counts line
-   read (unit, *, iostat=stat) n_atoms, n_bonds
+   read (unit, *, iostat=stat) n_atom, n_bond
    call check_read(stat, FMTNAME)
-   call check_atom_count(n_atoms)
+   call check_atom_count(n_atom)
 
-   allocate (atoms(n_atoms))
-   allocate (is_dummy(n_atoms))
+   allocate (atoms(n_atom))
+   allocate (is_dummy(n_atom))
 
    ! Find @<TRIPOS>ATOM section
    call find_exact_line(unit, FMTNAME, '@<TRIPOS>ATOM')
 
    ! Read atom section
    ! Format: atom_id atom_name x y z typestr [subst_id subst_name charge]
-   do i = 1, n_atoms
+   do i = 1, n_atom
       read (unit,*,iostat=stat) buffer, label, coords, typestr
       call check_read(stat, FMTNAME)
 
@@ -645,9 +645,9 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    end do
 
    ! Read bonds
-   allocate (bonds(n_bonds))
-   allocate (is_bond(n_bonds))
-   if (n_bonds > 0) then
+   allocate (bonds(n_bond))
+   allocate (is_bond(n_bond))
+   if (n_bond > 0) then
       ! Find @<TRIPOS>BOND section
       call find_exact_line(unit, FMTNAME, '@<TRIPOS>BOND')
 
@@ -655,7 +655,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
       ! Format: bond_id origin_atom_id target_atom_id typestr [status_bits]
       ! The line is split into tokens by hand, because list-directed input
       ! would end the bond type at a slash or a comma (e.g. 3/2).
-      do i = 1, n_bonds
+      do i = 1, n_bond
          call read_line(unit, FMTNAME, buffer)
 
          pos = 1

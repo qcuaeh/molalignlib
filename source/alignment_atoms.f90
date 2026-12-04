@@ -93,7 +93,7 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
       call insert_record_mapping( register, mapping1, steps, total_rotation, 0, mapdist)
 
       ! Stop after max_trials trials
-      if (register%n_trials >= max_trials) exit
+      if (register%n_trial >= max_trials) exit
 
    end do
 

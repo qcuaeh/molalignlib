@@ -135,7 +135,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
          call insert_record_mapping( register, mapping1, steps, total_rotation, 0, mapdist)
 
          ! Stop after max_trials trials
-         if (register%n_trials >= max_trials) exit
+         if (register%n_trial >= max_trials) exit
 
       end do
 
@@ -146,7 +146,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
       call assign_atoms_global( coords1, coords2, cache_arrays, register)
 
       ! Optimal rotation and distance of each ranked assignment
-      do i = 1, register%n_records
+      do i = 1, register%n_record
          mapping1 = register%records(i)%mapping1
          rotation = least_rotquat( mapping1, coords1, coords2)
          coords2r = coords2

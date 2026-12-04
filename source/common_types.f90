@@ -53,15 +53,15 @@ end type
 ! Part of a flat partition: atoms of each molecule in the part
 type, public :: partition_part_t
    integer(IK) :: elnum
-   integer(IK) :: n_items1
-   integer(IK) :: n_items2
+   integer(IK) :: n_item1
+   integer(IK) :: n_item2
    integer(IK), dimension(:), allocatable :: items1
    integer(IK), dimension(:), allocatable :: items2
 end type
 
 ! Flat partition; itemdir1/2 give the part of each atom
 type, public :: partition_t
-   integer(IK) :: n_parts
+   integer(IK) :: n_part
    type(partition_part_t), dimension(:), allocatable :: parts
    integer(IK), dimension(:), allocatable :: itemdir1
    integer(IK), dimension(:), allocatable :: itemdir2

@@ -48,15 +48,15 @@ subroutine assign_atoms( atomtypes, costs, mapping1)
    integer(IK) :: h, i, j, n, m
    real(RK) :: s
 
-   n =  maxval(atomtypes%parts%n_items1)
-   m =  maxval(atomtypes%parts%n_items2)
+   n =  maxval(atomtypes%parts%n_item1)
+   m =  maxval(atomtypes%parts%n_item2)
    allocate (k(n))
    allocate (a(n, m))
 
    ! Every atom belongs to one block, so mapping1 is fully assigned
-   do h = 1, atomtypes%n_parts
-      n = atomtypes%parts(h)%n_items1
-      m = atomtypes%parts(h)%n_items2
+   do h = 1, atomtypes%n_part
+      n = atomtypes%parts(h)%n_item1
+      m = atomtypes%parts(h)%n_item2
       a(1:n, 1:m) = costs(h)%a(1:n, 1:m)
       call assndx(1, a, n, m, k, s)
       mapping1(atomtypes%parts(h)%items1) = atomtypes%parts(h)%items2(k(1:n))
@@ -79,11 +79,11 @@ subroutine assign_atoms_pruned( atomtypes, coords1, coords2, prunes, mapping1, e
    real(RK) :: dist
 
    error_code = MOLALIGN_SUCCESS
-   allocate (submap1(maxval(atomtypes%parts%n_items1)))
+   allocate (submap1(maxval(atomtypes%parts%n_item1)))
 
    ! Every atom belongs to one atom type, so mapping1 is fully assigned
-   do h = 1, atomtypes%n_parts
-      n = atomtypes%parts(h)%n_items1
+   do h = 1, atomtypes%n_part
+      n = atomtypes%parts(h)%n_item1
       call solve_lap_pruned(n, atomtypes%parts(h)%items1, atomtypes%parts(h)%items2, &
             coords1, coords2, prunes(h)%a, submap1, dist, error_code)
       if (error_code /= MOLALIGN_SUCCESS) return

@@ -206,14 +206,14 @@ subroutine compute_residuals_matrix(coordsp, coordsm, residuals)
 ! origin and the corresponding eigenvector is the optimal rotation.
    real(RK), dimension(:,:), intent(in) :: coordsp, coordsm
    real(RK), dimension(4,4), intent(out) :: residuals
-   integer(IK) :: i, n_atoms
+   integer(IK) :: i, n_atom
 
-   n_atoms = size(coordsp, dim=2)
+   n_atom = size(coordsp, dim=2)
 
    residuals = 0.0_RK
 
    ! Upper triangle
-   do i = 1, n_atoms
+   do i = 1, n_atom
       residuals(1, 1) = residuals(1, 1) + (coordsm(1, i)**2 + coordsm(2, i)**2 + coordsm(3, i)**2)
       residuals(1, 2) = residuals(1, 2) + (coordsp(2, i)*coordsm(3, i) - coordsm(2, i)*coordsp(3, i))
       residuals(1, 3) = residuals(1, 3) + (coordsm(1, i)*coordsp(3, i) - coordsp(1, i)*coordsm(3, i))
