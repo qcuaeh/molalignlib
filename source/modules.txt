@@ -21,11 +21,13 @@ indexed_list_types.f90
 assorting.f90
 refinement.f90
 pruning_atoms.f90
+stereo_tags.f90
 assignment_atoms.f90
 assignment_tree.f90
 assignment_global.f90
 assignment_local.f90
 assignment_pruned.f90
+assignment_stereo.f90
 alignment_atoms.f90
 alignment_conformer.f90
 pair_setup.f90

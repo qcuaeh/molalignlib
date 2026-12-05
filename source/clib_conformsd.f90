@@ -24,7 +24,7 @@ subroutine confo_rmsd(                                              &
       c_n_bond2,  c_bond_data2,                                                  &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,                &
       c_mirror_flag, c_useatomlabel_flag, c_rebond_flag, c_bond_tol,           &
-      c_usebondtype_flag, c_prune_flag,                                        &
+      c_usebondtype_flag, c_keepstereo_flag, c_prune_flag,                     &
       c_printstats_flag, c_printassigntree_flag, c_random_flag,                      &
       c_min_freq, c_max_trials, c_max_frags,                              &
       c_max_records,                                                          &
@@ -54,8 +54,21 @@ subroutine confo_rmsd(                                              &
 !                    are compared literally, as labels, and never
 !                    interpreted. Ignored when c_rebond_flag is true
 !                    (perceived bonds are untyped).
+!   c_keepstereo_flag: keep the handedness of the sp3 centers (see
+!                    stereo_tags): the assignment search prefers mappings
+!                    that invert no center, e.g. that never exchange two
+!                    hydrogens of a methyl or methylene group in a way that
+!                    an interpolation between the structures could only
+!                    follow through a planar geometry (assignment_stereo).
+!                    The few centers the search cannot resolve, and the
+!                    hydrogens paired after the search with c_heavy_flag,
+!                    are repaired afterwards (pair_setup). With
+!                    c_align_flag the records are ranked by the number of
+!                    centers inverted, then by RMSD. Only used with
+!                    c_remap_flag. Incompatible with c_prune_flag.
 !   c_prune_flag   : branch-and-bound pruning of the assignment search of
 !                    each orientation (assignment_pruned). Off by default.
+!                    Incompatible with c_keepstereo_flag.
 !   c_min_freq, c_max_trials : convergence frequency and maximum number of
 !                    random orientations of the stochastic search (>= 1).
 !   c_max_frags    : maximum number of molecular fragments (connected
@@ -96,7 +109,8 @@ subroutine confo_rmsd(                                              &
 ! c_error_code values:
 ! See error_codes.f90 and molalign.h. This function can return MOLALIGN_SUCCESS,
 ! MOLALIGN_ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
-! or c_max_records less than 1), MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
+! or c_max_records less than 1), MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+! (c_keepstereo_flag with c_prune_flag), MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
 ! MOLALIGN_ERROR_NOT_ISOMERS, MOLALIGN_ERROR_INVALID_BOND_TYPE (a code
 ! outside 1..MAX_BOND_TYPE) and MOLALIGN_ERROR_UNDEFINED_BOND_TYPE (a
 ! bond of undefined type, UNDEFINED_BOND_TYPE) (both only with
@@ -124,7 +138,7 @@ subroutine confo_rmsd(                                              &
    logical(LK), intent(in), value :: c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag
    logical(LK), intent(in), value :: c_mirror_flag, c_useatomlabel_flag, c_rebond_flag
    real(RK),    intent(in), value :: c_bond_tol
-   logical(LK), intent(in), value :: c_usebondtype_flag, c_prune_flag
+   logical(LK), intent(in), value :: c_usebondtype_flag, c_keepstereo_flag, c_prune_flag
    logical(LK), intent(in), value :: c_printstats_flag, c_printassigntree_flag, c_random_flag
    integer(IK), intent(in), value :: c_min_freq, c_max_trials, c_max_frags
 
@@ -158,6 +172,12 @@ subroutine confo_rmsd(                                              &
       return
    end if
 
+   ! The stereo search has no branch-and-bound version
+   if (c_keepstereo_flag .and. c_prune_flag) then
+      c_error_code = MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+      return
+   end if
+
    ! Requested record count
    max_records = c_max_records
 
@@ -177,6 +197,7 @@ subroutine confo_rmsd(                                              &
    rebond_flag      = c_rebond_flag
    bond_tol         = c_bond_tol
    usebondtype_flag    = c_usebondtype_flag .and. .not. c_rebond_flag
+   keepstereo_flag     = c_keepstereo_flag
    prune_flag          = c_prune_flag
    random_flag      = c_random_flag
    printstats_flag      = c_printstats_flag
@@ -200,6 +221,8 @@ subroutine confo_rmsd(                                              &
    ! compact numbering of mapping1 (see pair_setup::molpair_t);
    ! complete_pair_mapping turns mapping1 into full_mapping1 over all
    ! (padded) atoms, which is what the caller receives.
+   ! With keepstereo_flag (and remap_flag) the pair also gets the stereo tags
+   ! of both molecules.
    call prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, c_max_frags, pair, c_error_code)
    if (c_error_code /= MOLALIGN_SUCCESS) return
 
@@ -208,8 +231,14 @@ subroutine confo_rmsd(                                              &
       if (align_flag) then
 
          call allocate_register(register, max_records)
-         call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-               pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
+         if (keepstereo_flag) then
+            call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code, &
+                  pair%stereo)
+         else
+            call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
+         end if
          if (c_error_code /= MOLALIGN_SUCCESS) return
 
          if (printstats_flag) call print_records(register)
@@ -217,6 +246,7 @@ subroutine confo_rmsd(                                              &
          c_n_record = register%n_record
          do i = 1, register%n_record
             mapping1 = register%records(i)%mapping1
+            call repair_pair_mapping(pair, mapping1)
             call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 
             ! Pair the excluded atoms in the aligned frame
@@ -228,9 +258,15 @@ subroutine confo_rmsd(                                              &
 
       else
 
-         call assign_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-               pair%wcoords1, pair%wcoords2, mapping1, c_error_code)
+         if (keepstereo_flag) then
+            call assign_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+                  pair%wcoords1, pair%wcoords2, mapping1, c_error_code, pair%stereo)
+         else
+            call assign_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+                  pair%wcoords1, pair%wcoords2, mapping1, c_error_code)
+         end if
          if (c_error_code /= MOLALIGN_SUCCESS) return
+         call repair_pair_mapping(pair, mapping1)
 
          ! Unaligned: molecule 2 is only transformed (mirrored or not)
          call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)

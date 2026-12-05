@@ -18,7 +18,8 @@ module assignment_pruned
 ! Branch-and-bound variant of assignment_local (prune_flag): a greedy descent
 ! of the assignment tree gives an upper bound of the optimal distance, and a
 ! subtree is abandoned as soon as the distance accumulated so far plus a
-! lower bound of the rest reaches it.
+! lower bound of the rest reaches it. Not compatible with keepstereo_flag
+! (assignment_stereo).
 use parameters
 use permutation
 use euclidean

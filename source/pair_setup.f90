@@ -22,12 +22,20 @@ module pair_setup
 ! molecule 2 (superpose_pair) and the full atom permutation
 ! (complete_pair_mapping).
 !
+! With keepstereo_flag and remap_flag, prepare_bonded_pair also tags the
+! sp3 centers of both molecules (see stereo_tags). The searches use the
+! tags of the included atoms; afterwards repair_pair_mapping repairs the
+! few centers a search leaves inverted, and complete_pair_mapping keeps
+! the handedness of the centers whose excluded atoms (hydrogens with
+! heavy_flag) it pairs. A repair exchanges the images of two equivalent
+! terminal atoms of an inverted center, which keeps the bond graph.
+!
 ! The routines report errors through error_code and never stop, so the C
 ! bindings can return the code; the programs pass it to stop_on_pair_error,
 ! which turns it into a message.
 ! They read the run options from flags (heavy_flag, massweight_flag,
-! mirror_flag, align_flag, rebond_flag, usebondtype_flag), which the
-! caller must set first.
+! mirror_flag, align_flag, rebond_flag, usebondtype_flag, keepstereo_flag,
+! remap_flag), which the caller must set first.
 use parameters
 use common_types
 use chemdata
@@ -37,6 +45,7 @@ use euclidean
 use assorting
 use flags
 use error_codes
+use stereo_tags
 implicit none
 private
 public molpair_t
@@ -44,6 +53,7 @@ public prepare_atom_pair
 public prepare_bonded_pair
 public check_atom_order
 public superpose_pair
+public repair_pair_mapping
 public complete_pair_mapping
 public stop_on_pair_error
 
@@ -89,6 +99,12 @@ type :: molpair_t
    ! Weighted coordinates of the included atoms, each molecule centered on
    ! its own center: the coordinates the searches work on
    real(RK), dimension(:,:), allocatable :: wcoords1, wcoords2
+   ! Stereo tags of the bond graphs of the included atoms, and with
+   ! heavy_flag of all (padded) atoms, with the untyped bond graphs of all
+   ! atoms (only set by prepare_bonded_pair, with keepstereo_flag and
+   ! remap_flag; unallocated otherwise)
+   type(stereo_t) :: stereo, full_stereo
+   type(adjc_t), dimension(:), allocatable :: full_adjcs1, full_adjcs2
 end type
 
 contains
@@ -114,7 +130,8 @@ subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, 
 ! usebondtype_flag) MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
 ! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
 ! when either molecule has more than max_frags fragments (pair%n_frag1
-! and pair%n_frag2 tell which).
+! and pair%n_frag2 tell which). With keepstereo_flag and remap_flag it
+! also sets the stereo tags (set_stereo_tags).
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
    type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
    integer(IK), intent(in) :: max_frags
@@ -130,6 +147,8 @@ subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, 
    if (error_code /= MOLALIGN_SUCCESS) return
 
    call set_coordinates(pair)
+
+   if (keepstereo_flag .and. remap_flag) call set_stereo_tags(pair)
 end subroutine
 
 subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
@@ -278,6 +297,25 @@ subroutine set_coordinates(pair)
    end if
 end subroutine
 
+subroutine set_stereo_tags(pair)
+! Stereo tags of both molecules, from their unweighted coordinates
+! (molecule 2 reflected with mirror_flag; translations do not change the
+! tags). With heavy_flag also those of all atoms, to repair the excluded
+! atoms that complete_pair_mapping pairs by distance; the bond types of
+! excluded atoms were never validated, so their bond graphs are untyped.
+   type(molpair_t), intent(inout) :: pair
+
+   call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1)
+   call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2)
+
+   if (heavy_flag) then
+      call untyped_adjcs(pair%n_padding, pair%bonds1, pair%full_adjcs1)
+      call untyped_adjcs(pair%n_padding, pair%bonds2, pair%full_adjcs2)
+      call compute_stereo_tags(pair%full_adjcs1, pair%full_coords1, pair%full_stereo%tags1)
+      call compute_stereo_tags(pair%full_adjcs2, pair%full_coords2, pair%full_stereo%tags2)
+   end if
+end subroutine
+
 subroutine check_atom_order(pair, error_code)
 ! Without remapping the input atom order is kept, so the same atoms must be
 ! included in both molecules, with the same types (the isomer check
@@ -326,18 +364,61 @@ subroutine superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
    rmsd = sqrt(sqdistmean(mapping1, pair%weights1, pair%coords1, coords2r))
 end subroutine
 
+subroutine repair_pair_mapping(pair, mapping1, n_left)
+! Repair the centers that mapping1 (included atoms) inverts, choosing among
+! the possible exchanges in the frame where molecule 2 is superposed under
+! mapping1 (as molecule 2 is placed without align_flag); see
+! stereo_tags::fix_inverted_centers. n_left is the number of centers left
+! inverted. Nothing to do (n_left = 0) when the pair has no stereo tags.
+   type(molpair_t), intent(in) :: pair
+   integer(IK), dimension(:), intent(inout) :: mapping1
+   integer(IK), intent(out), optional :: n_left
+   ! Local variables
+   real(RK) :: fit_rotquat(4)
+   real(RK), dimension(:,:), allocatable :: fit_coords2
+   integer(IK) :: n_fixed, n_unfixed
+
+   n_unfixed = 0
+
+   if (allocated(pair%stereo%tags1)) then
+      if (align_flag) then
+         fit_rotquat = least_rotquat(mapping1, pair%wcoords1, pair%wcoords2)
+         fit_coords2 = rotated_coords(pair%coords2, fit_rotquat, pair%center1)
+      else
+         fit_coords2 = pair%coords2
+      end if
+
+      call fix_inverted_centers(pair%atomtypes%itemdir1, pair%adjcs1, pair%adjcs2, &
+            pair%stereo%tags1, pair%stereo%tags2, pair%coords1, fit_coords2, &
+            mapping1, n_fixed, n_unfixed)
+   end if
+
+   if (present(n_left)) n_left = n_unfixed
+end subroutine
+
 subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 ! Full permutation of all (padded) atoms from the mapping of the included
 ! atoms, pairing the excluded atoms in the frame of full_coords2r (see
-! molecule::complete_mapping)
+! molecule::complete_mapping). When the pair has stereo tags of all atoms
+! (keepstereo_flag with heavy_flag), the centers that the pairing of the
+! excluded atoms inverts are repaired (stereo_tags::fix_inverted_centers);
+! the RMSD covers the included atoms only, so it does not change.
    type(molpair_t), intent(in) :: pair
    integer(IK), dimension(:), intent(in) :: mapping1
    real(RK), dimension(:,:), intent(in) :: full_coords2r
    integer(IK), dimension(:), allocatable, intent(out) :: full_mapping1
+   ! Local variables
+   integer(IK) :: n_fixed, n_unfixed
 
    call complete_mapping(pair%atomset1, pair%atomset2, mapping1, pair%atoms1, pair%atoms2, &
          pair%n_atom1, pair%n_atom2, pair%bonds1, pair%bonds2, pair%full_coords1, full_coords2r, &
          full_mapping1)
+
+   if (allocated(pair%full_stereo%tags1)) then
+      call fix_inverted_centers(pair%atoms1%elnum, pair%full_adjcs1, pair%full_adjcs2, &
+            pair%full_stereo%tags1, pair%full_stereo%tags2, pair%full_coords1, full_coords2r, &
+            full_mapping1, n_fixed, n_unfixed)
+   end if
 end subroutine
 
 subroutine stop_on_pair_error(pair, error_code)

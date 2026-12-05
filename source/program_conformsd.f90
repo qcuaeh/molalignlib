@@ -67,6 +67,7 @@ useatomlabel_flag = .FALSE.
 random_flag = .FALSE.
 printstats_flag = .FALSE.
 printassigntree_flag = .FALSE.
+keepstereo_flag = .FALSE.
 prune_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
@@ -108,6 +109,8 @@ do while (get_arg(arg))
       massweight_flag = .TRUE.
    case ('-mirror')
       mirror_flag = .TRUE.
+   case ('-keepstereo')
+      keepstereo_flag = .TRUE.
    case ('-prune')
       prune_flag = .TRUE.
    case ('-minfreq')
@@ -158,6 +161,12 @@ end select
 ! no effect with them
 if (rebond_flag) usebondtype_flag = .FALSE.
 
+! The stereo search has no branch-and-bound version
+if (keepstereo_flag .and. prune_flag) then
+   write (stderr, '(A)') 'Options -keepstereo and -prune are incompatible'
+   stop
+end if
+
 ! Pad the smaller molecule, select the included atoms, collect their atom
 ! types and build their bond graphs. With -rebond, bonds are perceived from
 ! geometry instead of the files, with tolerance bond_tol (-bondtol,
@@ -168,7 +177,8 @@ if (rebond_flag) usebondtype_flag = .FALSE.
 ! what the search uses. From here on the comparison works on the included
 ! atoms only, in the compact numbering of mapping1 (see
 ! pair_setup::molpair_t); complete_pair_mapping turns mapping1 into
-! full_mapping1 over all (padded) atoms.
+! full_mapping1 over all (padded) atoms. With -keepstereo (and -remap) the
+! pair also gets the stereo tags of both molecules.
 call prepare_bonded_pair( atoms1, atoms2, bonds1, bonds2, max_frags, pair, error_code)
 call stop_on_pair_error( pair, error_code)
 
@@ -177,8 +187,14 @@ if (remap_flag) then
    if (align_flag) then
 
       call allocate_register( register, max_records)
-      call optimize_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-            pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
+      if (keepstereo_flag) then
+         call optimize_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code, &
+               pair%stereo)
+      else
+         call optimize_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
+      end if
       if (error_code /= 0) then
          write (stderr, '(A)') 'These molecules are not conformers'
          stop
@@ -188,6 +204,7 @@ if (remap_flag) then
 
       do i = 1, register%n_record
          mapping1 = register%records(i)%mapping1
+         call repair_pair_mapping( pair, mapping1)
          call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
 
          ! Pair the excluded atoms in the aligned frame
@@ -198,12 +215,18 @@ if (remap_flag) then
 
    else
 
-      call assign_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-            pair%wcoords1, pair%wcoords2, mapping1, error_code)
+      if (keepstereo_flag) then
+         call assign_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, mapping1, error_code, pair%stereo)
+      else
+         call assign_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
+               pair%wcoords1, pair%wcoords2, mapping1, error_code)
+      end if
       if (error_code /= 0) then
          write (stderr, '(A)') 'These molecules are not conformers'
          stop
       end if
+      call repair_pair_mapping( pair, mapping1)
 
       call superpose_pair( pair, mapping1, rotquat, full_coords2r, rmsd)
       call complete_pair_mapping( pair, mapping1, full_coords2r, full_mapping1)
@@ -260,7 +283,8 @@ subroutine print_usage()
    call print_option('-heavy', 'Ignore hydrogen atoms')
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect molecule 2 (x -> -x) before comparison')
-   call print_option('-prune', 'Branch-and-bound pruning of the assignment search')
+   call print_option('-keepstereo', 'Keep the handedness of sp3 centers (e.g. no swapped CH3/CH2 hydrogens)')
+   call print_option('-prune', 'Branch-and-bound pruning of the assignment search (not with -keepstereo)')
    call print_option('-minfreq N', 'Convergence threshold of the stochastic search (default: ' &
          // str(CONFO_FREQ_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &

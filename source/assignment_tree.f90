@@ -16,9 +16,9 @@
 
 module assignment_tree
 ! Assignment tree machinery shared by the conformer assignment searches
-! (assignment_local, assignment_pruned and assignment_global):
-! individualization of a pair of a split part, replay of the refinement
-! recorded in the links of a node, and export of the result.
+! (assignment_local, assignment_pruned, assignment_global and
+! assignment_stereo): individualization of a pair of a split part, replay of
+! the refinement recorded in the links of a node, and export of the result.
 ! See J. Chem. Theory Comput., doi:10.1021/acs.jctc.6c00545.
 !
 ! Each assignment tree node is a branch point that owns a split part: a leaf
@@ -30,7 +30,9 @@ module assignment_tree
 ! combined, which evaluates the sum of the branch possibilities instead of
 ! their product. Since the atoms of a part are equivalent, the exact
 ! searches always pair the first atom of molecule 1 in the split part and
-! only vary its partner in molecule 2.
+! only vary its partner in molecule 2. Consequently which atoms of molecule
+! 1 a node fixes does not depend on the pair choices (only their partners
+! in molecule 2 do), which assignment_stereo relies on.
 !
 ! All procedures work on the array representation of the trees
 ! (array_trees_t). The per-link vertex directories (itemdir1/2_entries) are

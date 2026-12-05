@@ -30,6 +30,8 @@ use assignment_atoms
 use assignment_local
 use assignment_pruned
 use assignment_global
+use assignment_stereo
+use stereo_tags
 use registry
 use flags
 use error_codes
@@ -38,7 +40,7 @@ implicit none
 contains
 
 subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
-      coords1, coords2, min_freq, max_trials, register, error_code)
+      coords1, coords2, min_freq, max_trials, register, error_code, stereo)
 ! Symmetry-corrected alignment of two conformers (Figure S1 of the paper).
 ! The assignment tree is built once and the strategy is chosen from its
 ! shape: when the total number of assignments exceeds min_freq times the
@@ -57,8 +59,13 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 ! stochastic search, or the best complete assignments of the exhaustive one.
 !
 ! The assignment at each orientation of the stochastic search is found by
-! assignment_local or, with prune_flag, by its branch-and-bound variant
-! assignment_pruned.
+! assignment_local, by its branch-and-bound variant assignment_pruned with
+! prune_flag, or, when stereo (the tags of adjcs1 and adjcs2, see
+! stereo_tags) is given, by assignment_stereo, which keeps the handedness of
+! the tagged centers whenever possible. With stereo the records are ranked
+! by the number of centers they invert (mapdiff), then by distance; the
+! exhaustive search ranks the same way. stereo and prune_flag are
+! incompatible (MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS).
 !
 ! adjcs, atomtypes and coords hold the included atoms only, in a common
 ! numbering; the atom permutations stored in register use that numbering.
@@ -68,9 +75,11 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    integer(IK), intent(in) :: min_freq, max_trials
    type(register_t), target, intent(inout) :: register
    integer(IK), intent(out) :: error_code
+   type(stereo_t), intent(in), optional :: stereo
 
    ! Local variables
-   integer(IK) :: i
+   integer(IK) :: i, n_inverted
+   type(stereo_plan_t) :: plan
    integer(IK), dimension(:), allocatable :: mapping1, new_mapping
    real(RK), dimension(:,:), allocatable :: coords2r
    real(RK), dimension(4) :: rotation, total_rotation
@@ -79,13 +88,23 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 
    allocate (coords2r(size(coords2, 1), size(coords2, 2)))
 
+   error_code = MOLALIGN_SUCCESS
+   if (present(stereo) .and. prune_flag) then
+      error_code = MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+      return
+   end if
+
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches
    call build_cache_arrays( adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
    if (error_code /= MOLALIGN_SUCCESS) return
 
+   ! Where each tagged center is resolved in the assignment tree
+   if (present(stereo)) call build_stereo_plan( cache_arrays, stereo, plan)
+
    if (printassigntree_flag) then
       call print_assignment_tree_array( atomtypes, cache_arrays)
+      if (present(stereo)) call print_stereo_plan( plan)
    end if
 
    call reset_register( register)
@@ -106,7 +125,11 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 
          ! Optimal assignment at this orientation. With pruning, the greedy
          ! assignment provides the initial distance budget.
-         if (prune_flag) then
+         n_inverted = 0
+         if (present(stereo)) then
+            call assign_atoms_stereo( coords1, coords2r, cache_arrays, plan, stereo, &
+                  mapping1, mapdist, n_inverted)
+         else if (prune_flag) then
             call assign_atoms_greedy( coords1, coords2r, cache_arrays, mapping1, mapdist)
             call assign_atoms_local_pruned( coords1, coords2r, cache_arrays, mapping1, mapdist)
          else
@@ -123,7 +146,10 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
          ! stable. The distance of the current assignment after
          ! superposition bounds the pruned search.
          do
-            if (prune_flag) then
+            if (present(stereo)) then
+               call assign_atoms_stereo( coords1, coords2r, cache_arrays, plan, stereo, &
+                     new_mapping, new_mapdist, n_inverted)
+            else if (prune_flag) then
                new_mapdist = mapdist
                call assign_atoms_local_pruned( coords1, coords2r, cache_arrays, new_mapping, new_mapdist)
             else
@@ -138,7 +164,8 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
             steps = steps + 1
          end do
 
-         call insert_record_mapping( register, mapping1, steps, total_rotation, 0, mapdist)
+         ! n_inverted is that of the last assignment, which is mapping1
+         call insert_record_mapping( register, mapping1, steps, total_rotation, n_inverted, mapdist)
 
          ! Stop after max_trials trials
          if (register%n_trial >= max_trials) exit
@@ -148,8 +175,9 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    else
 
       ! Exhaustive search: the best assignments after superposition, up to
-      ! the size of the register, ranked by distance
-      call assign_atoms_global( coords1, coords2, cache_arrays, register)
+      ! the size of the register, ranked by distance (with stereo, after the
+      ! number of inverted centers)
+      call assign_atoms_global( coords1, coords2, cache_arrays, register, stereo)
 
       ! Optimal rotation and distance of each ranked assignment
       do i = 1, register%n_record
@@ -164,18 +192,23 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    end if
 end subroutine
 
-subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2, mapping1, error_code)
+subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2, mapping1, &
+      error_code, stereo)
 ! Symmetry-corrected assignment of two conformers at their current relative
-! orientation (no alignment)
+! orientation (no alignment). With stereo (see optimize_mapping_conformer)
+! the handedness of the tagged centers is kept whenever possible.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    real(RK), dimension(:,:), intent(in) :: coords1, coords2
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
    integer(IK), intent(out) :: error_code
+   type(stereo_t), intent(in), optional :: stereo
 
    ! Local variables
    type(array_trees_t) :: cache_arrays
+   type(stereo_plan_t) :: plan
    real(RK) :: mapdist
+   integer(IK) :: n_inverted
 
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches
@@ -186,7 +219,23 @@ subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2
       call print_assignment_tree_array( atomtypes, cache_arrays)
    end if
 
-   call assign_atoms_local( coords1, coords2, cache_arrays, mapping1, mapdist)
+   if (present(stereo)) then
+      call build_stereo_plan( cache_arrays, stereo, plan)
+      if (printassigntree_flag) call print_stereo_plan( plan)
+      call assign_atoms_stereo( coords1, coords2, cache_arrays, plan, stereo, mapping1, mapdist, n_inverted)
+   else
+      call assign_atoms_local( coords1, coords2, cache_arrays, mapping1, mapdist)
+   end if
+end subroutine
+
+subroutine print_stereo_plan( plan)
+! Print how many tagged centers the stereo search resolves (open: split
+! between independent subtrees) and how many it leaves to the caller
+   type(stereo_plan_t), intent(in) :: plan
+
+   write (stdout, '(A,I0,A,I0,A)') 'Stereo centers: ', plan%n_center, ' (', plan%n_open, ' open)'
+   write (stdout, '(A,I0)') 'Stereo centers not handled by the search: ', plan%n_unsupported
+   write (stdout, *)
 end subroutine
 
 end module

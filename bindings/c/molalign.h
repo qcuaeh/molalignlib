@@ -36,7 +36,10 @@ enum molalign_error_code {
     /* Bond type code that is not the code of any bond type label. */
     MOLALIGN_ERROR_INVALID_BOND_TYPE        = 9,
     /* Bond of undefined type (code 1446) while bond types are used. */
-    MOLALIGN_ERROR_UNDEFINED_BOND_TYPE      = 10
+    MOLALIGN_ERROR_UNDEFINED_BOND_TYPE      = 10,
+    /* Options that cannot be used together (keepstereo_flag with
+     * prune_flag). */
+    MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS     = 11
 };
 
 /**
@@ -229,6 +232,20 @@ void ato_rmsd(
  *                      MOLALIGN_ERROR_UNDEFINED_BOND_TYPE for a bond of
  *                      undefined type).
  *                      Ignored when rebond_flag=true.
+ * @param keepstereo_flag Keep the handedness of the sp3 centers, as needed
+ *                      by double-ended interpolations between the
+ *                      structures: the assignment search prefers mappings
+ *                      that invert no center, e.g. that never exchange two
+ *                      hydrogens of a methyl or methylene group in a way
+ *                      that the interpolation could only follow through a
+ *                      planar geometry. The handedness of each center is
+ *                      read once from the coordinates. Centers the search
+ *                      cannot resolve, and the hydrogens paired after it
+ *                      with heavy_flag, are repaired afterwards where two
+ *                      equivalent terminal atoms can be exchanged. With
+ *                      align_flag the records are ranked by the number of
+ *                      centers left inverted, then by RMSD. Only used with
+ *                      remap_flag. Incompatible with prune_flag.
  * @param prune_flag    Branch-and-bound pruning of the assignment search
  *                      at each orientation of the random search: subtrees
  *                      that cannot beat the best assignment found so far
@@ -236,6 +253,7 @@ void ato_rmsd(
  *                      the speed differs. Off in the command-line programs
  *                      unless -prune is given. Unrelated to the
  *                      prune_flag of ato_rmsd, which has a tolerance.
+ *                      Incompatible with keepstereo_flag.
  * @param printstats_flag   Print optimisation statistics to stdout
  * @param printassigntree_flag Print the assignment tree and its combination
  *                      counts to stdout
@@ -293,6 +311,8 @@ void ato_rmsd(
  *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
  *                            max_trials, max_frags or max_records less
  *                            than 1),
+ *                            MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+ *                            (keepstereo_flag with prune_flag),
  *                            MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGN_ERROR_NOT_ISOMERS,
  *                            MOLALIGN_ERROR_INVALID_BOND_TYPE or
@@ -312,7 +332,7 @@ void confo_rmsd(
     int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
-    bool usebondtype_flag, bool prune_flag,
+    bool usebondtype_flag, bool keepstereo_flag, bool prune_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
     int min_freq, int max_trials, int max_frags,
     int max_records,

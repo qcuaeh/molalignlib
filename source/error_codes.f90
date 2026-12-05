@@ -32,6 +32,7 @@ public :: MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER
 public :: MOLALIGN_ERROR_INVALID_BOUND
 public :: MOLALIGN_ERROR_INVALID_BOND_TYPE
 public :: MOLALIGN_ERROR_UNDEFINED_BOND_TYPE
+public :: MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
 
 enum, bind(c)
    ! No error.
@@ -56,6 +57,8 @@ enum, bind(c)
    enumerator :: MOLALIGN_ERROR_INVALID_BOND_TYPE        = 9
    ! Bond of undefined type (UNDEFINED_BOND_TYPE) while bond types are used.
    enumerator :: MOLALIGN_ERROR_UNDEFINED_BOND_TYPE      = 10
+   ! Options that cannot be used together (pruning with stereo keeping).
+   enumerator :: MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS     = 11
 end enum
 
 end module error_codes

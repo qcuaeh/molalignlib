@@ -27,7 +27,9 @@ Molecule
     confo_rmsd(other, ...)
         Conformer comparison (confo_rmsd). Atom assignments always
         respect the bond topology (HNA partitioning); both molecules must
-        have the same bond graph.
+        have the same bond graph. With keep_stereo=True the mappings also
+        keep the handedness of the sp3 centers (e.g. no swapped methyl
+        hydrogens), as needed by double-ended interpolations.
 
 Bond types
 ----------
@@ -86,6 +88,7 @@ cdef extern from "molalign.h":
     enum: MOLALIGN_ERROR_INVALID_BOUND
     enum: MOLALIGN_ERROR_INVALID_BOND_TYPE
     enum: MOLALIGN_ERROR_UNDEFINED_BOND_TYPE
+    enum: MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
 
     # Default bond detection tolerance (a macro in molalign.h)
     const double MOLALIGN_BOND_TOL_DEFAULT
@@ -108,7 +111,7 @@ cdef extern from "molalign.h":
         int n_bond2, const int *bond_data2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag, bint rebond_flag, double bond_tol,
-        bint usebondtype_flag, bint prune_flag,
+        bint usebondtype_flag, bint keepstereo_flag, bint prune_flag,
         bint printstats_flag, bint printassigntree_flag, bint random_flag,
         int min_freq, int max_trials, int max_frags,
         int max_records,
@@ -141,6 +144,8 @@ _ERROR_MESSAGES = {
        "code of any bond type label; only raised when usebondtype_flag=True).",
     MOLALIGN_ERROR_UNDEFINED_BOND_TYPE: "Bond of undefined type between compared atoms; it "
        "cannot be compared when usebondtype_flag=True.",
+    MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options: keepstereo_flag (keep_stereo) "
+       "cannot be used with prune_flag (prune).",
 }
 
 # Bond array passed when no bonds are given (bond_data=None)
@@ -383,6 +388,7 @@ def _confo_rmsd(
     bint rebond_flag   = False,
     bond_tol                          = None,
     bint usebondtype_flag = False,
+    bint keepstereo_flag = False,
     bint prune_flag    = False,
     bint printstats_flag    = False,
     bint printassigntree_flag = False,
@@ -418,11 +424,17 @@ def _confo_rmsd(
         matching. The labels are compared literally, never interpreted, so
         both molecules must give the same bond the same label. Ignored when
         ``rebond_flag=True``.
+    keepstereo_flag : bool, default False
+        Keep the handedness of the sp3 centers (e.g. never exchange two
+        hydrogens of a methyl group in a way that an interpolation could
+        only follow through a planar CH3). Only used when ``remap_flag`` is
+        true. Incompatible with ``prune_flag``.
     prune_flag : bool, default False
         Branch-and-bound pruning of the assignment search at each
         orientation of the random search. The assignments are the same;
         only the speed differs. Unrelated to the ``prune_flag`` of
-        ``_ato_rmsd``, which has a tolerance.
+        ``_ato_rmsd``, which has a tolerance. Incompatible with
+        ``keepstereo_flag``.
     align_flag, remap_flag : bool, default False
         Optimally superpose molecule 2, and search the atom permutation
         that minimises the RMSD.
@@ -472,6 +484,11 @@ def _confo_rmsd(
     _validate_counts(min_freq=min_freq, max_trials=max_trials,
                      max_frags=max_frags, max_records=max_records)
 
+    # The C function rejects this too (MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS);
+    # checking here gives the message before any buffer is allocated
+    if keepstereo_flag and prune_flag:
+        raise ValueError("keepstereo_flag cannot be used with prune_flag")
+
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
     cdef int n_padding = max(n1, n2)
@@ -517,7 +534,7 @@ def _confo_rmsd(
             <const int    *>bd2.data,
             align_flag, remap_flag, heavy_flag, massweight_flag,
             mirror_flag, useatomlabel_flag, rebond_flag, c_bond_tol,
-            usebondtype_flag, prune_flag,
+            usebondtype_flag, keepstereo_flag, prune_flag,
             printstats_flag, printassigntree_flag, random_flag,
             min_freq, max_trials, max_frags,
             max_records,
@@ -1206,6 +1223,7 @@ class Molecule(object):
         max_trials=10000,
         max_frags=1,
         max_records=None,
+        keep_stereo=False,
         prune=False,
     ):
         """
@@ -1260,13 +1278,28 @@ class Molecule(object):
         print_stats=True prints its statistics and print_assignment_tree=True prints the
         assignment tree and its combination counts.
 
+        keep_stereo=True keeps the handedness of the sp3 centers, as needed
+        by double-ended interpolations between the two structures: e.g. two
+        hydrogens of a methyl or methylene group are never exchanged in a
+        way that the interpolation could only follow through a planar
+        geometry. The handedness of each center is read once from the
+        coordinates, and the assignment search prefers mappings that invert
+        no center, even at a higher RMSD. Centers the search cannot resolve,
+        and the hydrogens paired after it with heavy_only=True, are repaired
+        afterwards where two equivalent terminal atoms can be exchanged.
+        With align=True the results are ranked by the number of centers left
+        inverted, then by RMSD. Only used with remap=True.
+
         prune=True enables branch-and-bound pruning of the assignment search
         at each orientation of the random search. It gives the same
         assignments, possibly faster. Unlike the prune option of ato_rmsd
-        it has no tolerance.
+        it has no tolerance. It cannot be combined with keep_stereo
+        (ValueError).
         """
 
         self._check_other(other)
+        if keep_stereo and prune:
+            raise ValueError("keep_stereo cannot be used with prune")
         bond_data1 = None if rebond else self._bond_data
         bond_data2 = None if rebond else other._bond_data
 
@@ -1282,6 +1315,7 @@ class Molecule(object):
             mirror_flag=mirror,
             useatomlabel_flag=use_atom_label,
             usebondtype_flag=use_bond_type,
+            keepstereo_flag=keep_stereo,
             prune_flag=prune,
             rebond_flag=rebond,
             bond_tol=bond_tol,

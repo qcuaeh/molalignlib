@@ -387,3 +387,85 @@ for settings in ({}, {'min_freq': 3}, {'max_trials': 20}, {'random': True}):
 mol0 = Molecule.from_file('conformers/CID168301727_1.sdf')
 mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
 result = mol0.confo_rmsd(mol1, align=True, remap=True, print_stats=True, print_assignment_tree=True)
+
+# %% [markdown]
+# ## 16. Pruning the conformer search
+#
+# With `align=True, remap=True` the stochastic search solves the assignment of each random orientation over the whole assignment tree. `prune=True` adds branch and bound, which skips the subtrees that cannot beat the best assignment found so far: the results are the same, and it can be faster for large molecules. Unlike `prune` of `ato_rmsd`, it takes no tolerance.
+
+# %%
+# Example 16 - Pruning the assignment search
+
+import time
+
+mol0 = Molecule.from_file('conformers/CID168301727_1.sdf')
+mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
+
+for prune in (False, True):
+    start = time.perf_counter()
+    result = mol0.confo_rmsd(mol1, align=True, remap=True, prune=prune)
+    print(f'prune={prune!s:5}  RMSD = {result.rmsd:.4f}  ({time.perf_counter() - start:.3f} s)')
+
+# %% [markdown]
+# ## 17. Keeping the handedness of sp3 centers
+#
+# The bond graph says nothing about handedness. The mapping with the lowest RMSD can therefore exchange two equivalent atoms bonded to the same carbon, e.g. two hydrogens of a CH₃ or CH₂ group, in a way that inverts that carbon. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten the carbon on the way, which gives an unstable path.
+#
+# `keep_stereo=True` (only used with `remap=True`) prefers the mappings that keep the handedness of every sp3 center, even at a higher RMSD. Below, the anti and syn (eclipsed) conformers of butane, the end points of a rotation about its central bond, are built in memory and compared. The lowest-RMSD mapping (about 1.46 Å) inverts two carbons; the best mapping that inverts none has an RMSD of about 1.64 Å.
+
+# %%
+# Example 17 - Keep the handedness of sp3 centers
+
+# Butane: carbons C1-C4, then the hydrogens of C1 (3), C2 (2), C3 (2) and C4 (3)
+butane_symbols = ['C'] * 4 + ['H'] * 10
+anti = np.array([
+    [  0.0000,   0.0000,   0.0000],
+    [  1.5300,   0.0000,   0.0000],
+    [  2.1031,  -1.4186,   0.0000],
+    [  3.6331,  -1.4186,   0.0000],
+    [ -0.3633,  -0.5138,   0.8900],
+    [ -0.3633,   1.0277,   0.0000],
+    [ -0.3633,  -0.5138,  -0.8900],
+    [  1.8703,   0.5293,   0.8900],
+    [  1.8703,   0.5293,  -0.8900],
+    [  1.7628,  -1.9479,   0.8900],
+    [  1.7628,  -1.9479,  -0.8900],
+    [  3.9965,  -0.9048,   0.8900],
+    [  3.9965,  -2.4463,   0.0000],
+    [  3.9965,  -0.9048,  -0.8900],
+])
+syn = np.array([
+    [  0.0000,   0.0000,   0.0000],
+    [  1.5300,   0.0000,   0.0000],
+    [  2.1031,  -1.4186,   0.0000],
+    [  1.0026,  -2.4814,   0.0000],
+    [ -0.3633,  -0.5138,   0.8900],
+    [ -0.3633,   1.0277,   0.0000],
+    [ -0.3633,  -0.5138,  -0.8900],
+    [  1.8703,   0.5293,   0.8900],
+    [  1.8703,   0.5293,  -0.8900],
+    [  2.7157,  -1.5630,  -0.8900],
+    [  2.7157,  -1.5630,   0.8900],
+    [  0.3843,  -2.3642,  -0.8900],
+    [  1.4551,  -3.4730,   0.0000],
+    [  0.3843,  -2.3642,   0.8900],
+])
+
+mol0 = Molecule.from_symbols(butane_symbols, anti, name='butane_anti')
+mol1 = Molecule.from_symbols(butane_symbols, syn, name='butane_syn')
+
+plain = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
+kept = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True, keep_stereo=True)
+print(f'Lowest RMSD:                  {plain.rmsd:.4f} Å')
+print(f'Lowest RMSD with keep_stereo: {kept.rmsd:.4f} Å')
+
+# Lines of mol0 whose partner in mol1 differs between the two mappings (1-based)
+for j in np.flatnonzero(plain.mapping != kept.mapping):
+    print(f'line {j + 1:2} ({mol0.symbols[j]}): atom {plain.mapping[j] + 1:2} of mol1 -> atom {kept.mapping[j] + 1:2}')
+
+# %% [markdown]
+# The lines that change partner are hydrogens of a methyl group and of the CH₂ group bonded to it: in the lowest-RMSD mapping both groups are paired in orders that invert their carbons. (Several mappings related by the symmetry of butane give practically the same RMSD, so which methyl group it is may vary.) With `keep_stereo=True` the methyl group is only rotated, which a torsion can do, and `kept.apply_to(mol1)` can be interpolated with `mol0` without flattening any carbon.
+#
+# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. With `heavy_only=True` the hydrogens paired after the search are kept consistent too.
+#
+# The stereo search has no branch-and-bound version, so `keep_stereo=True` cannot be combined with `prune=True`:

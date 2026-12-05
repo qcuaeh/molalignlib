@@ -18,7 +18,8 @@ module assignment_local
 ! Optimal symmetry-corrected assignment at a fixed relative orientation by
 ! exhaustive depth-first traversal of the assignment tree, solving the
 ! children of every node independently (the default search; see
-! assignment_tree, and assignment_pruned for the branch-and-bound variant)
+! assignment_tree, assignment_pruned for the branch-and-bound variant and
+! assignment_stereo for the stereo-preserving one)
 use parameters
 use permutation
 use euclidean
