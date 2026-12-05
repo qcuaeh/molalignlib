@@ -18,6 +18,7 @@ molecule.f90
 registry.f90
 linked_list_types.f90
 indexed_list_types.f90
+topology_classes.f90
 assorting.f90
 refinement.f90
 pruning_atoms.f90

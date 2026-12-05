@@ -33,6 +33,15 @@ logical(LK), parameter :: DEBUG_TESTS = .FALSE.
 logical(LK), parameter :: FORCE_EXHAUSTIVE = .FALSE.
 logical(LK), parameter :: FORCE_STOCHASTIC = .FALSE.
 
+! Starting classes of the HNA refinement of the conformer searches: the
+! atom types split by the smallest ring through each atom and the number of
+! atoms at each bond distance up to TOPOLOGY_DEPTH (see topology_classes).
+! This separates atoms that colour refinement cannot, so the assignment
+! tree is smaller and needs fewer rebuilds (see refinement). Rings of up to
+! 2*TOPOLOGY_DEPTH + 1 atoms are detected.
+logical(LK), parameter :: USE_TOPOLOGY_CLASSES = .TRUE.
+integer(IK), parameter :: TOPOLOGY_DEPTH = 4
+
 ! Convergence tolerance of the Jacobi eigensolver (use 1E-6 in single
 ! precision)
 real(RK), parameter :: CONV_TOL = 1E-10

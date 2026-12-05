@@ -40,7 +40,9 @@ module refinement
 ! along an isomorphism keeps the partition even, so isomorphic graphs are
 ! only rejected if MAX_TREE_BUILDS builds are not enough. The builder is
 ! deterministic, so a split is always made on the same part as long as the
-! choices before it are the same.
+! choices before it are the same. With USE_TOPOLOGY_CLASSES the refinement
+! starts from the atom types split by topological invariants
+! (topology_classes), which separates many such atoms from the start.
 !
 ! Partners are given by their position in the part, the part being left in
 ! the order it was built: the searches replay a part in the order of its
@@ -54,6 +56,7 @@ use adjacency
 use linked_list_types
 use indexed_list_types
 use error_codes
+use topology_classes
 implicit none
 private
 public refine_hna_partition
@@ -539,7 +542,9 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! is advanced instead. The graphs are reported not isomorphic when every
 ! choice list has failed or after MAX_TREE_BUILDS builds. The
 ! self-consistent partition is built once: only its unevenness is a proof
-! that the graphs are not isomorphic.
+! that the graphs are not isomorphic. With USE_TOPOLOGY_CLASSES it starts
+! from the atom types split by topological invariants (topology_classes),
+! which are the same in isomorphic graphs.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
@@ -548,9 +553,15 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
    type(level_chain_t), pointer :: hna_chain
    type(partition_node_t), pointer :: hna_tree
    type(build_choices_t) :: choices
+   type(partition_t) :: start_classes
    integer(IK) :: n_build, k
 
-   call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
+   if (USE_TOPOLOGY_CLASSES) then
+      call split_by_topology(adjcs1, adjcs2, atomtypes, start_classes)
+      call build_schna_chain(adjcs1, adjcs2, start_classes, hna_chain, hna_tree, error_code)
+   else
+      call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
+   end if
 
    if (error_code == MOLALIGN_SUCCESS) then
       ! Every split individualizes a pair of atoms
