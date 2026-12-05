@@ -29,10 +29,12 @@ private
 public record_t
 public register_t
 public insert_record_mapping
-public insert_record_moldiff
+public insert_record_group
 public print_records
 public allocate_register
 public reset_register
+public group_table_t
+public reset_group_table
 
 type :: record_t
    integer(IK) :: freq         ! times the minimum was found
@@ -51,6 +53,39 @@ type :: register_t
    integer(IK) :: n_record  ! occupied records
    type(record_t), dimension(:), allocatable :: records
 end type
+
+! Every group of minima (set of differing bonds) visited by the isomer
+! search, however low it ranks, so that a group dropped from a full register
+! keeps its visit count and best distance (see insert_record_group). Its
+! permutation is not kept: a group can only enter the register again with
+! a visit that improves its best distance, and that visit brings its own
+! permutation. The table holds at most one group per trial.
+type :: group_t
+   integer(IK) :: hash
+   integer(IK) :: freq         ! times the group was found
+   real(RK) :: steps           ! mean number of minimization steps
+   real(RK) :: mapdist         ! best sum of squared distances
+   integer(IK), dimension(:,:), allocatable :: moldiffs  ! sorted [2, n]
+end type
+
+! Open-addressing hash table of groups keyed on their sorted moldiffs:
+! slots holds 0 (empty) or the index of a group, probed linearly; its size
+! is a power of two kept at least twice the number of groups.
+type :: group_table_t
+   integer(IK) :: n_group = 0
+   integer(IK), dimension(:), allocatable :: slots
+   type(group_t), dimension(:), allocatable :: groups
+end type
+
+! Initial number of slots of a group table (a power of two)
+integer(IK), parameter :: GROUP_TABLE_MIN_SLOTS = 1024
+
+! Modulus (2**31 - 1, prime) and multiplier of the polynomial hash of
+! moldiffs. Every intermediate value stays below 2**51, so it is computed
+! exactly in HASH_KIND without relying on integer overflow.
+integer, parameter :: HASH_KIND = selected_int_kind(18)
+integer(HASH_KIND), parameter :: HASH_MODULUS = 2147483647_HASH_KIND
+integer(HASH_KIND), parameter :: HASH_MULTIPLIER = 1000003_HASH_KIND
 
 contains
 
@@ -118,66 +153,227 @@ subroutine insert_record_mapping(register, mapping1, steps, rotation, mapdiff, m
    record%steps = steps
 end subroutine
 
-subroutine insert_record_moldiff(register, moldiffs, mapping1, steps, rotation, mapdist)
+subroutine insert_record_group(register, table, moldiffs, mapping1, steps, rotation, mapdist)
 ! As insert_record_mapping, but minima are grouped by the set of differing
-! bonds moldiffs instead of by permutation. A group keeps the permutation
-! with the lowest mapdist, and is moved to its new rank when it improves.
+! bonds moldiffs (sorted, as find_differing_bonds returns it) instead of by
+! permutation. A group keeps the permutation with the lowest mapdist, and is
+! moved to its new rank when it improves.
+!
+! Every group is also counted in table, which is never truncated, so the
+! frequency and best distance of a group do not depend on the size of the
+! register: a group dropped from a full register keeps counting its visits
+! and, when a better visit brings it back, re-enters with its whole count.
+! The register therefore always holds the first size(register%records)
+! groups that an unbounded register would hold, with the same frequencies,
+! and the search, which stops on records(1)%freq, makes the same trials
+! whatever the number of records requested.
    type(register_t), target, intent(inout) :: register
+   type(group_table_t), target, intent(inout) :: table
    integer(IK), dimension(:,:), intent(in) :: moldiffs
    integer(IK), dimension(:), intent(in) :: mapping1
    integer(IK), intent(in) :: steps
    real(RK), intent(in) :: rotation(4)
    real(RK), intent(in) :: mapdist
    ! Local variables
+   type(group_t), pointer :: group
    type(record_t), pointer :: record
-   type(record_t) :: temp_record
-   integer(IK) :: i, insert_pos, mapdiff
-   logical(LK) :: opened
+   integer(IK) :: i, pos, insert_pos, mapdiff, group_idx
+   logical(LK) :: is_new, improved, opened
 
    register%n_trial = register%n_trial + 1
    register%total_steps = register%total_steps + steps
 
    mapdiff = size(moldiffs, 2)
 
-   ! Known set of differing bonds
+   ! Count the visit in the table
+   call find_or_add_group(table, moldiffs, group_idx, is_new)
+   group => table%groups(group_idx)
+   if (is_new) then
+      group%freq = 1
+      group%steps = steps
+      group%mapdist = mapdist
+      improved = .TRUE.
+   else
+      group%freq = group%freq + 1
+      group%steps = group%steps + (steps - group%steps)/group%freq
+      improved = mapdist < group%mapdist
+      if (improved) group%mapdist = mapdist
+   end if
+
+   ! Record of the group in the register, if it is there
+   pos = 0
    do i = 1, register%n_record
-      record => register%records(i)
-      if (mapdiff /= record%mapdiff) cycle
-      if (any(moldiffs(1, :) /= record%moldiffs(1, :))) cycle
-      if (any(moldiffs(2, :) /= record%moldiffs(2, :))) cycle
-
-      call count_visit(record, real(steps, RK))
-
-      ! A better permutation moves the group to its new rank. Removing it
-      ! first leaves a free slot, so it always fits back.
-      if (mapdist < record%mapdist) then
-         temp_record = record
-         temp_record%mapping1 = mapping1
-         temp_record%mapdist = mapdist
-         temp_record%rotation = rotation
-
-         call remove_record(register, i)
-         insert_pos = rank_position(register, mapdiff, mapdist)
-         call open_slot(register, insert_pos, opened)
-         if (opened) register%records(insert_pos) = temp_record
-      end if
-      return
+      if (register%records(i)%mapdiff /= mapdiff) cycle
+      if (any(register%records(i)%moldiffs /= moldiffs)) cycle
+      pos = i
+      exit
    end do
 
-   ! New set of differing bonds
-   insert_pos = rank_position(register, mapdiff, mapdist)
+   if (pos > 0) then
+      if (.not. improved) then
+         register%records(pos)%freq = group%freq
+         register%records(pos)%steps = group%steps
+         return
+      end if
+      ! Removing the record first leaves a free slot, so it always fits back
+      call remove_record(register, pos)
+   else if (.not. improved) then
+      ! A group outside the register that does not improve still ranks
+      ! below every record of a full register (the register only drops
+      ! records when full, and stays full afterwards)
+      register%overflow = .TRUE.
+      return
+   end if
+
+   ! New group, or a better permutation of a group: insert it at its rank
+   insert_pos = rank_position(register, mapdiff, group%mapdist)
    call open_slot(register, insert_pos, opened)
    if (.not. opened) return
 
    record => register%records(insert_pos)
    record%mapping1 = mapping1
-   record%freq = 1
+   record%freq = group%freq
    record%moldiffs = moldiffs
    record%mapdiff = mapdiff
-   record%mapdist = mapdist
+   record%mapdist = group%mapdist
    record%rotation = rotation
-   record%steps = steps
+   record%steps = group%steps
 end subroutine
+
+subroutine reset_group_table(table)
+! Empty table (also allocates it on first use)
+   type(group_table_t), intent(inout) :: table
+
+   table%n_group = 0
+   if (allocated(table%slots)) deallocate(table%slots)
+   if (allocated(table%groups)) deallocate(table%groups)
+   allocate(table%slots(GROUP_TABLE_MIN_SLOTS))
+   allocate(table%groups(GROUP_TABLE_MIN_SLOTS/2))
+   table%slots = 0
+end subroutine
+
+subroutine find_or_add_group(table, moldiffs, group_idx, is_new)
+! Index in table%groups of the group with the set of differing bonds
+! moldiffs; a new group is appended (with only its key set) when there is
+! none, and is_new is then true. The table grows as needed.
+   type(group_table_t), intent(inout) :: table
+   integer(IK), dimension(:,:), intent(in) :: moldiffs
+   integer(IK), intent(out) :: group_idx
+   logical(LK), intent(out) :: is_new
+   ! Local variables
+   integer(IK) :: hash, slot
+
+   if (.not. allocated(table%slots)) call reset_group_table(table)
+
+   hash = moldiffs_hash(moldiffs)
+   slot = home_slot(hash, size(table%slots))
+
+   do
+      group_idx = table%slots(slot)
+      if (group_idx == 0) exit
+      if (same_group(table%groups(group_idx), hash, moldiffs)) then
+         is_new = .FALSE.
+         return
+      end if
+      slot = next_slot(slot, size(table%slots))
+   end do
+
+   ! Not found: keep the load factor at most 1/2, which may move the slot
+   if (2*(table%n_group + 1) > size(table%slots)) then
+      call grow_group_table(table)
+      slot = home_slot(hash, size(table%slots))
+      do while (table%slots(slot) /= 0)
+         slot = next_slot(slot, size(table%slots))
+      end do
+   end if
+
+   table%n_group = table%n_group + 1
+   group_idx = table%n_group
+   table%slots(slot) = group_idx
+   table%groups(group_idx)%hash = hash
+   table%groups(group_idx)%moldiffs = moldiffs
+   is_new = .TRUE.
+end subroutine
+
+subroutine grow_group_table(table)
+! Double the slots (rehashing from the stored hashes) and the group
+! storage, moving the keys rather than copying them
+   type(group_table_t), intent(inout) :: table
+   ! Local variables
+   type(group_t), dimension(:), allocatable :: new_groups
+   integer(IK) :: i, slot, n_slot
+
+   n_slot = 2*size(table%slots)
+   deallocate(table%slots)
+   allocate(table%slots(n_slot))
+   table%slots = 0
+
+   do i = 1, table%n_group
+      slot = home_slot(table%groups(i)%hash, n_slot)
+      do while (table%slots(slot) /= 0)
+         slot = next_slot(slot, n_slot)
+      end do
+      table%slots(slot) = i
+   end do
+
+   if (size(table%groups) < n_slot/2) then
+      allocate(new_groups(n_slot/2))
+      do i = 1, table%n_group
+         new_groups(i)%hash = table%groups(i)%hash
+         new_groups(i)%freq = table%groups(i)%freq
+         new_groups(i)%steps = table%groups(i)%steps
+         new_groups(i)%mapdist = table%groups(i)%mapdist
+         call move_alloc(table%groups(i)%moldiffs, new_groups(i)%moldiffs)
+      end do
+      call move_alloc(new_groups, table%groups)
+   end if
+end subroutine
+
+pure function moldiffs_hash(moldiffs) result(hash)
+! Polynomial hash of the number of differing bonds and their atom indices,
+! modulo HASH_MODULUS, so 0 <= hash < 2**31 - 1
+   integer(IK), dimension(:,:), intent(in) :: moldiffs
+   integer(IK) :: hash
+   ! Local variables
+   integer(HASH_KIND) :: h
+   integer(IK) :: j
+
+   h = modulo(int(size(moldiffs, 2), HASH_KIND), HASH_MODULUS)
+   do j = 1, size(moldiffs, 2)
+      h = modulo(h*HASH_MULTIPLIER + int(moldiffs(1, j), HASH_KIND), HASH_MODULUS)
+      h = modulo(h*HASH_MULTIPLIER + int(moldiffs(2, j), HASH_KIND), HASH_MODULUS)
+   end do
+   hash = int(h, IK)
+end function
+
+pure function home_slot(hash, n_slot) result(slot)
+! First slot probed for hash; n_slot is a power of two
+   integer(IK), intent(in) :: hash, n_slot
+   integer(IK) :: slot
+
+   slot = iand(hash, n_slot - 1) + 1
+end function
+
+pure function next_slot(slot, n_slot) result(next)
+! Slot probed after slot (linear probing, wrapping around)
+   integer(IK), intent(in) :: slot, n_slot
+   integer(IK) :: next
+
+   next = slot + 1
+   if (next > n_slot) next = 1
+end function
+
+pure logical(LK) function same_group(group, hash, moldiffs)
+! Whether group has the set of differing bonds moldiffs (whose hash is hash)
+   type(group_t), intent(in) :: group
+   integer(IK), intent(in) :: hash
+   integer(IK), dimension(:,:), intent(in) :: moldiffs
+
+   same_group = .FALSE.
+   if (group%hash /= hash) return
+   if (size(group%moldiffs, 2) /= size(moldiffs, 2)) return
+   same_group = all(group%moldiffs == moldiffs)
+end function
 
 subroutine count_visit(record, steps)
 ! Count one more trial that ended at record, updating its running mean of
