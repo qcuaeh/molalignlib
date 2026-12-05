@@ -108,7 +108,7 @@ cdef extern from "molalign.h":
         int n_bond2, const int *bond_data2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag, bint rebond_flag, double bond_tol,
-        bint usebondtype_flag,
+        bint usebondtype_flag, bint prune_flag,
         bint printstats_flag, bint printassigntree_flag, bint random_flag,
         int min_freq, int max_trials, int max_frags,
         int max_records,
@@ -383,6 +383,7 @@ def _confo_rmsd(
     bint rebond_flag   = False,
     bond_tol                          = None,
     bint usebondtype_flag = False,
+    bint prune_flag    = False,
     bint printstats_flag    = False,
     bint printassigntree_flag = False,
     bint random_flag   = False,
@@ -417,6 +418,11 @@ def _confo_rmsd(
         matching. The labels are compared literally, never interpreted, so
         both molecules must give the same bond the same label. Ignored when
         ``rebond_flag=True``.
+    prune_flag : bool, default False
+        Branch-and-bound pruning of the assignment search at each
+        orientation of the random search. The assignments are the same;
+        only the speed differs. Unrelated to the ``prune_flag`` of
+        ``_ato_rmsd``, which has a tolerance.
     align_flag, remap_flag : bool, default False
         Optimally superpose molecule 2, and search the atom permutation
         that minimises the RMSD.
@@ -511,7 +517,7 @@ def _confo_rmsd(
             <const int    *>bd2.data,
             align_flag, remap_flag, heavy_flag, massweight_flag,
             mirror_flag, useatomlabel_flag, rebond_flag, c_bond_tol,
-            usebondtype_flag,
+            usebondtype_flag, prune_flag,
             printstats_flag, printassigntree_flag, random_flag,
             min_freq, max_trials, max_frags,
             max_records,
@@ -1200,6 +1206,7 @@ class Molecule(object):
         max_trials=10000,
         max_frags=1,
         max_records=None,
+        prune=False,
     ):
         """
         Compare as conformers (confo_rmsd): atom assignments always
@@ -1252,6 +1259,11 @@ class Molecule(object):
         search from the clock (otherwise results are reproducible),
         print_stats=True prints its statistics and print_assignment_tree=True prints the
         assignment tree and its combination counts.
+
+        prune=True enables branch-and-bound pruning of the assignment search
+        at each orientation of the random search. It gives the same
+        assignments, possibly faster. Unlike the prune option of ato_rmsd
+        it has no tolerance.
         """
 
         self._check_other(other)
@@ -1270,6 +1282,7 @@ class Molecule(object):
             mirror_flag=mirror,
             useatomlabel_flag=use_atom_label,
             usebondtype_flag=use_bond_type,
+            prune_flag=prune,
             rebond_flag=rebond,
             bond_tol=bond_tol,
             printstats_flag=print_stats,

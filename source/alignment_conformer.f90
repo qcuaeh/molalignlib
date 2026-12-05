@@ -27,7 +27,9 @@ use pruning_atoms
 use indexed_list_types
 use refinement
 use assignment_atoms
-use assignment_conformer
+use assignment_local
+use assignment_pruned
+use assignment_global
 use registry
 use flags
 use error_codes
@@ -53,6 +55,10 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 ! In both strategies register holds up to size(register%records) distinct
 ! ranked assignments (the -maxrecords option): the distinct local minima of the
 ! stochastic search, or the best complete assignments of the exhaustive one.
+!
+! The assignment at each orientation of the stochastic search is found by
+! assignment_local or, with prune_flag, by its branch-and-bound variant
+! assignment_pruned.
 !
 ! adjcs, atomtypes and coords hold the included atoms only, in a common
 ! numbering; the atom permutations stored in register use that numbering.
@@ -100,7 +106,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 
          ! Optimal assignment at this orientation. With pruning, the greedy
          ! assignment provides the initial distance budget.
-         if (PRUNE_ASSIGNMENTS) then
+         if (prune_flag) then
             call assign_atoms_greedy( coords1, coords2r, cache_arrays, mapping1, mapdist)
             call assign_atoms_local_pruned( coords1, coords2r, cache_arrays, mapping1, mapdist)
          else
@@ -117,7 +123,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
          ! stable. The distance of the current assignment after
          ! superposition bounds the pruned search.
          do
-            if (PRUNE_ASSIGNMENTS) then
+            if (prune_flag) then
                new_mapdist = mapdist
                call assign_atoms_local_pruned( coords1, coords2r, cache_arrays, new_mapping, new_mapdist)
             else

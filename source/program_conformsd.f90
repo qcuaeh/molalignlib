@@ -27,7 +27,6 @@ use euclidean
 use permutation
 use assorting
 use registry
-use assignment_conformer
 use alignment_conformer
 use file_utils
 use file_reading
@@ -68,6 +67,7 @@ useatomlabel_flag = .FALSE.
 random_flag = .FALSE.
 printstats_flag = .FALSE.
 printassigntree_flag = .FALSE.
+prune_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
@@ -108,6 +108,8 @@ do while (get_arg(arg))
       massweight_flag = .TRUE.
    case ('-mirror')
       mirror_flag = .TRUE.
+   case ('-prune')
+      prune_flag = .TRUE.
    case ('-minfreq')
       call read_optarg( arg, min_freq, 1)
    case ('-maxtrials')
@@ -258,6 +260,7 @@ subroutine print_usage()
    call print_option('-heavy', 'Ignore hydrogen atoms')
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect molecule 2 (x -> -x) before comparison')
+   call print_option('-prune', 'Branch-and-bound pruning of the assignment search')
    call print_option('-minfreq N', 'Convergence threshold of the stochastic search (default: ' &
          // str(CONFO_FREQ_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &

@@ -190,7 +190,8 @@ static void print_usage(const char *prog)
         "  -mirror           Reflect molecule 2 (x -> -x) before comparison\n"
         "  -rebond           Derive the bonds from the geometry instead of the files\n"
         "  -bondtol TOL      Bond-detection tolerance of -rebond (default: %.1f Angstrom)\n"
-        "  -usebondtype     Also match bond types (single, double, triple, aromatic)\n"
+        "  -usebondtype      Also match bond types (single, double, triple, aromatic)\n"
+        "  -prune            Branch-and-bound pruning of the assignment search\n"
         "  -minfreq N        Convergence threshold of the search (default: 100)\n"
         "  -maxtrials N      Stop after at most N random orientations (default: 10000)\n"
         "  -maxfrags N       Maximum number of molecular fragments (default: 1)\n"
@@ -223,6 +224,7 @@ int main(int argc, char **argv)
     /* confo_rmsd arguments, with the defaults of the conformsd program */
     bool align = false, remap = false, heavy = false, massweight = false;
     bool mirror = false, rebond = false, usebondtype = false;
+    bool prune = false;
     bool printstats = false, printassigntree = false, random = false;
     double bond_tol = MOLALIGN_BOND_TOL_DEFAULT;
     int min_freq = 100, max_trials = 10000, max_frags = 1, max_records = 1;
@@ -243,6 +245,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-mirror"))          mirror = true;
         else if (!strcmp(a, "-rebond"))          rebond = true;
         else if (!strcmp(a, "-usebondtype"))     usebondtype = true;
+        else if (!strcmp(a, "-prune"))           prune = true;
         else if (!strcmp(a, "-printstats"))      printstats = true;
         else if (!strcmp(a, "-printassigntree")) printassigntree = true;
         else if (!strcmp(a, "-random"))          random = true;
@@ -282,7 +285,7 @@ int main(int argc, char **argv)
         n_atom2, atom_data2, coords2, n_bond2, bond_data2,
         align, remap, heavy, massweight,
         mirror, /*useatomlabel_flag=*/false, rebond, bond_tol,
-        usebondtype,
+        usebondtype, prune,
         printstats, printassigntree, random,
         min_freq, max_trials, max_frags,
         max_records,

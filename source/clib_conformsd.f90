@@ -8,7 +8,6 @@ module clib_conformsd
    use permutation
    use assorting
    use registry
-   use assignment_conformer
    use alignment_conformer
    use cbind_utils
    use flags
@@ -25,7 +24,7 @@ subroutine confo_rmsd(                                              &
       c_n_bond2,  c_bond_data2,                                                  &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,                &
       c_mirror_flag, c_useatomlabel_flag, c_rebond_flag, c_bond_tol,           &
-      c_usebondtype_flag,                                                      &
+      c_usebondtype_flag, c_prune_flag,                                        &
       c_printstats_flag, c_printassigntree_flag, c_random_flag,                      &
       c_min_freq, c_max_trials, c_max_frags,                              &
       c_max_records,                                                          &
@@ -55,6 +54,8 @@ subroutine confo_rmsd(                                              &
 !                    are compared literally, as labels, and never
 !                    interpreted. Ignored when c_rebond_flag is true
 !                    (perceived bonds are untyped).
+!   c_prune_flag   : branch-and-bound pruning of the assignment search of
+!                    each orientation (assignment_pruned). Off by default.
 !   c_min_freq, c_max_trials : convergence frequency and maximum number of
 !                    random orientations of the stochastic search (>= 1).
 !   c_max_frags    : maximum number of molecular fragments (connected
@@ -123,7 +124,7 @@ subroutine confo_rmsd(                                              &
    logical(LK), intent(in), value :: c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag
    logical(LK), intent(in), value :: c_mirror_flag, c_useatomlabel_flag, c_rebond_flag
    real(RK),    intent(in), value :: c_bond_tol
-   logical(LK), intent(in), value :: c_usebondtype_flag
+   logical(LK), intent(in), value :: c_usebondtype_flag, c_prune_flag
    logical(LK), intent(in), value :: c_printstats_flag, c_printassigntree_flag, c_random_flag
    integer(IK), intent(in), value :: c_min_freq, c_max_trials, c_max_frags
 
@@ -176,6 +177,7 @@ subroutine confo_rmsd(                                              &
    rebond_flag      = c_rebond_flag
    bond_tol         = c_bond_tol
    usebondtype_flag    = c_usebondtype_flag .and. .not. c_rebond_flag
+   prune_flag          = c_prune_flag
    random_flag      = c_random_flag
    printstats_flag      = c_printstats_flag
    printassigntree_flag = c_printassigntree_flag

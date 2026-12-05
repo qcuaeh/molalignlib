@@ -48,7 +48,7 @@ function hna_signature(adjc, itemdir) result(signature)
 ! are compared as multisets; they are returned sorted so that equal
 ! multisets are equal arrays (see linked_list_types::signature_equivalence).
 ! Neighbors without a part in itemdir are left out, as in
-! assignment_conformer::update_hna_part.
+! assignment_tree::update_hna_part.
    type(adjc_t), intent(in) :: adjc
    type(part_nodeptr_t), dimension(:), intent(in) :: itemdir
    integer(IK), dimension(:), allocatable :: signature
@@ -464,8 +464,9 @@ end subroutine
 subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
 ! Self-consistent HNA partition (build_schna_chain) and assignment tree
 ! (build_assignment_tree) of both molecules, in the array form used by the
-! searches (assignment_conformer). The linked lists are only used while
-! building and are freed before returning, on success and on error. Fails
+! searches (assignment_tree and the search modules). The linked lists are
+! only used while building and are freed before returning, on success and
+! on error. Fails
 ! with MOLALIGN_ERROR_NOT_CONFORMERS when the bond graphs are found not to
 ! be isomorphic.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2

@@ -30,5 +30,8 @@ logical(LK) :: align_flag
 logical(LK) :: remap_flag
 logical(LK) :: printstats_flag
 logical(LK) :: printassigntree_flag
+! Branch-and-bound pruning of the conformer assignment search (-prune; see
+! assignment_pruned). Off by default.
+logical(LK) :: prune_flag = .FALSE.
 
 end module

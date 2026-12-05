@@ -25,9 +25,6 @@ implicit none
 ! Enable internal consistency checks
 logical(LK), parameter :: DEBUG_TESTS = .FALSE.
 
-! Branch-and-bound pruning in the conformer assignment search
-logical(LK), parameter :: PRUNE_ASSIGNMENTS = .TRUE.
-
 ! Search strategy for conformer alignment. By default it is chosen from the
 ! ratio of total to partial assignment combinations of the assignment tree:
 ! stochastic fixed-orientation search when the ratio is high, exhaustive

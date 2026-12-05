@@ -54,7 +54,7 @@ contains
 
 elemental function edge_code(part_idx, bondtype) result(code)
 ! Signature entry of a neighbor in part part_idx reached through a bond
-! of type bondtype. assignment_conformer::update_hna_part inlines this
+! of type bondtype. assignment_tree::update_hna_part inlines this
 ! expression, so keep both in sync.
    integer(IK), intent(in) :: part_idx, bondtype
    integer(IK) :: code

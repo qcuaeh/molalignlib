@@ -229,6 +229,13 @@ void ato_rmsd(
  *                      MOLALIGN_ERROR_UNDEFINED_BOND_TYPE for a bond of
  *                      undefined type).
  *                      Ignored when rebond_flag=true.
+ * @param prune_flag    Branch-and-bound pruning of the assignment search
+ *                      at each orientation of the random search: subtrees
+ *                      that cannot beat the best assignment found so far
+ *                      are skipped. The assignments are the same; only
+ *                      the speed differs. Off in the command-line programs
+ *                      unless -prune is given. Unrelated to the
+ *                      prune_flag of ato_rmsd, which has a tolerance.
  * @param printstats_flag   Print optimisation statistics to stdout
  * @param printassigntree_flag Print the assignment tree and its combination
  *                      counts to stdout
@@ -305,7 +312,7 @@ void confo_rmsd(
     int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
-    bool usebondtype_flag,
+    bool usebondtype_flag, bool prune_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
     int min_freq, int max_trials, int max_frags,
     int max_records,

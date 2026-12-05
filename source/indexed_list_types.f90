@@ -22,7 +22,7 @@ module indexed_list_types
 !
 ! The searches rely on these invariants of a successful build, checked
 ! during the conversion when DEBUG_TESTS is set (see also the checks in
-! assignment_conformer):
+! assignment_tree):
 !  - every part holds as many atoms of each molecule (it is even), so both
 !    molecules share its offset and count, a part with a single pair is a
 !    leaf, and the children of a part hold exactly its atoms;

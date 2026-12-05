@@ -173,6 +173,7 @@ XYZ files have no bond table, so use `-rebond` with them.
 | -rebond | | Derive connectivity from interatomic distances instead of the file's bond table: atoms are bonded when closer than the sum of their covalent radii plus a tolerance (see `-bondtol`) |
 | -bondtol | TOL | Bond-detection tolerance of `-rebond`, in Å (default: 0.4) |
 | -usebondtype | | Also match bond types from the files (see [Bond types](#bond-types)). No effect with `-rebond` |
+| -prune | | Branch-and-bound pruning of the assignment search: same results, possibly faster (see [Search strategy](#search-strategy)) |
 | -minfreq | N | Convergence threshold of the stochastic search (default: 100, the validated value; see [Search strategy](#search-strategy)) |
 | -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
 | -maxfrags | N | Maximum number of molecular fragments per molecule (default: 1; see [Molecular fragments](#molecular-fragments)) |
@@ -310,7 +311,7 @@ void confo_rmsd(
     int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
-    bool usebondtype_flag,
+    bool usebondtype_flag, bool prune_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
     int min_freq, int max_trials, int max_frags,
     int max_records,
@@ -318,7 +319,7 @@ void confo_rmsd(
     double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice).
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `prune_flag` is unrelated to the `prune_flag` of `ato_rmsd`, which takes a tolerance.
 
 ```c
 #include <stdio.h>
@@ -350,7 +351,7 @@ int main(void)
         /*heavy=*/false, /*mass=*/false,
         /*mirror=*/false, /*label=*/false,
         /*rebond_flag=*/false, /*bond_tol=*/0.0,
-        /*usebondtype_flag=*/false,
+        /*usebondtype_flag=*/false, /*prune_flag=*/false,
         /*stats=*/false, /*printassigntree_flag=*/false, /*random=*/false,
         /*min_freq=*/100, /*max_trials=*/10000, /*max_frags=*/1,
         /*max_records=*/1,
@@ -367,7 +368,7 @@ int main(void)
 
 `examples/ato_rmsd.c` is a minimal program built on `ato_rmsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the `ato_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`), and running it without arguments lists them.
 
-`examples/confo_rmsd.c` does the same with `confo_rmsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the `confo_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
+`examples/confo_rmsd.c` does the same with `confo_rmsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the `confo_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-prune`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
 
 
 Python Bindings
@@ -549,6 +550,7 @@ result = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
 | **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
 | **max_frags** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
 | **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
+| **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `ato_rmsd`, it has no tolerance |
 
 In both methods, integer parameters below 1, `prune=True` without `prune_tol`, and any error reported by the library (e.g. molecules that are not isomers, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
 
@@ -581,7 +583,7 @@ for i, result in enumerate(results):
 Runnable Examples
 -----------------
 
-For fully runnable examples, see the [`examples`](examples) directory. Its `clusters` and `conformers` subdirectories hold sample atom clusters (XYZ) and conformers (SDF), each structure in its own file and all together in a multi-frame `_all` file. The single-structure files can also be used as input for the command-line and demo programs, which read only the first structure of each file. The notebook [`examples/examples.ipynb`](examples/examples.ipynb) (also on [Binder](https://mybinder.org/v2/gh/qcuaeh/molalignlib.git/2.x?urlpath=%2Fdoc%2Ftree%2Fexamples%2Fexamples.ipynb)) walks through ranked cluster solutions, RMSD matrices, the effect of each option, aligned output files, mirror images, molecules built in memory, hydrogens and padding atoms, atom labels, bond types, multi-fragment complexes and conformer deduplication.
+For fully runnable examples, see the [`examples`](examples) directory. Its `clusters` and `conformers` subdirectories hold sample atom clusters (XYZ) and conformers (SDF), each structure in its own file and all together in a multi-frame `_all` file. The single-structure files can also be used as input for the command-line and demo programs, which read only the first structure of each file. The notebook [`examples/examples.ipynb`](examples/examples.ipynb) (also on [Binder](https://mybinder.org/v2/gh/qcuaeh/molalignlib.git/2.x?urlpath=%2Fdoc%2Ftree%2Fexamples%2Fexamples.ipynb)) walks through ranked cluster solutions, RMSD matrices, the effect of each option, aligned output files, mirror images, molecules built in memory, hydrogens and padding atoms, atom labels, bond types, multi-fragment complexes, conformer deduplication and pruning of the conformer search.
 
 
 Algorithm Notes
@@ -601,6 +603,8 @@ When both alignment and remapping are requested, each assignment implies a diffe
 
 - **Stochastic search**, when the total number of complete assignments exceeds `-minfreq` (`min_freq`) times the sum of partial combinations (highly branched trees). Random orientations are sampled, the assignment is solved for each, and the search stops once the best solution has been found `-minfreq` times, or after `-maxtrials` (`max_trials`) orientations.
 - **Exhaustive enumeration**, otherwise (few, long branches). Every complete assignment is enumerated once and superposed.
+
+In the stochastic search, the assignment of each orientation is solved over the whole tree; with `-prune` (`prune_flag`, `prune=True`) branch and bound skips the subtrees that cannot beat the best assignment found so far, which gives the same assignments and can be faster on large trees. It is off by default.
 
 The default `-minfreq` of 100 reproduced the reference assignments on the full CCD and BIRD benchmarks, whereas 25 produced some incorrect ones. atormsd has no assignment tree and always uses the random search, with the same stopping rules and a default `-minfreq` of 10. Either strategy can be forced at compile time with the `FORCE_STOCHASTIC` and `FORCE_EXHAUSTIVE` parameters in `source/parameters.f90`.
 
