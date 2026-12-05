@@ -34,6 +34,18 @@ module assignment_tree
 ! 1 a node fixes does not depend on the pair choices (only their partners
 ! in molecule 2 do), which assignment_stereo relies on.
 !
+! The atoms of a self-consistent part need not all be equivalent under
+! automorphisms (e.g. in regular graphs, or rings of different sizes whose
+! atoms have the same neighborhoods), and then some partners of the first
+! atom cannot be paired with it: the replay of the refinement gives an
+! atom a signature that no child has, or more atoms than a child holds.
+! assign_node_atoms then reports the pair choice as infeasible and the
+! searches skip it. No such choice extends to an isomorphism: two partners
+! that both extend to one are related by an automorphism of molecule 2
+! that fixes the pairs already chosen, so they replay identically. The
+! partner the tree was built with is feasible, and it need not be the first
+! atom of molecule 2 (see refinement).
+!
 ! All procedures work on the array representation of the trees
 ! (array_trees_t). The per-link vertex directories (itemdir1/2_entries) are
 ! rewritten while a pair choice is explored and cleared afterwards.
@@ -78,9 +90,10 @@ function find_child_part_array(cache_arrays, parent_idx, signature_size, signatu
 ! equivalent under automorphisms, which the exact searches assume. A
 ! self-consistent part need not be an orbit (e.g. in regular graphs with
 ! few automorphisms); then the replay of another pair choice can produce a
-! signature of no child, which is caught here rather than written to the
-! wrong child, so every child must be compared. If the signatures match but
-! the counts do not, update_hna_part catches the overflow.
+! signature of no child: 0 is returned and the pair choice is infeasible
+! (see update_hna_part), so every child must be compared. If the
+! signatures match but the counts do not, update_hna_part catches the
+! overflow.
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), intent(in) :: parent_idx
    integer(IK), intent(in) :: signature_size, signature(:)
@@ -97,7 +110,7 @@ function find_child_part_array(cache_arrays, parent_idx, signature_size, signatu
       end if
    end do
 
-   error stop 'Part signature did not match any child'
+   child_relative_idx = 0
 end function
 
 subroutine get_mapping(atom_map, mapping1)
@@ -144,7 +157,7 @@ subroutine collect_leaf_assignments(cache_arrays, part_idx, atom_map)
    end do
 end subroutine
 
-subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx, atom_map)
+subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx, atom_map, feasible)
 ! Refine part part_idx for the current pair choices: every atom goes to the
 ! child whose cached signature matches its signature under the vertex
 ! directory of link read_link_idx, and its new part is written to the
@@ -155,20 +168,25 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 ! self-consistent part.
 ! Pairs of new singleton children are added to atom_map.
 ! The number of atoms placed so far in each child is counted in n_filled,
-! so a part can have any number of children. A child that receives more
-! atoms than it holds stops the program, also in release builds: this
-! happens when the atoms of a part are not all equivalent under
-! automorphisms but the replay still matches the signatures of the
-! children (see find_child_part_array), and would otherwise overwrite the
-! atoms of the next part.
+! so a part can have any number of children.
+! feasible is false when the current pair choices cannot be refined like
+! the tree: an atom whose signature matches no child, or a child that would
+! receive more atoms than it holds (writing it would overwrite the atoms of
+! the next part). Both happen when the atoms of a part are not all
+! equivalent under automorphisms (see the module header). The part is then
+! left partly refined and no pair is added to atom_map; the caller must
+! abandon the pair choice and clear the vertex directories of its node.
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: part_idx, read_link_idx, write_link_idx
    type(partmap_t), intent(inout) :: atom_map
+   logical(LK), intent(out) :: feasible
    integer(IK) :: n_filled(cache_arrays%parts(part_idx)%n_child)
    integer(IK) :: signature_size, signature(MAX_COORDNUM)
    integer(IK) :: child_pos, child_idx, item_idx, part_ref_idx
    integer(IK) :: adj_atom
    integer(IK) :: i, j
+
+   feasible = .FALSE.
 
    ! Atoms of molecule 1
    n_filled = 0
@@ -191,13 +209,12 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
+      if (child_pos == 0) return
       child_idx = cache_arrays%parts(part_idx)%first_child_idx + child_pos - 1
       n_filled(child_pos) = n_filled(child_pos) + 1
       ! A replay whose signatures match but whose counts do not would
-      ! overwrite the segment of the next part (checked in release builds)
-      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) then
-         error stop 'update_hna_part: child part overflow'
-      end if
+      ! overwrite the segment of the next part
+      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) return
       cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
       if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, write_link_idx))
@@ -225,18 +242,19 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
 
       ! Move the atom to the child with the same signature
       child_pos = find_child_part_array(cache_arrays, part_idx, signature_size, signature)
+      if (child_pos == 0) return
       child_idx = cache_arrays%parts(part_idx)%first_child_idx + child_pos - 1
       n_filled(child_pos) = n_filled(child_pos) + 1
-      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) then
-         error stop 'update_hna_part: child part overflow'
-      end if
+      if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) return
       cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
       if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, write_link_idx))
       cache_arrays%itemdir2_entries(item_idx, write_link_idx) = child_idx
    end do
 
+   ! Both molecules filled every child exactly (equal totals, no overflow)
    call collect_leaf_assignments(cache_arrays, part_idx, atom_map)
+   feasible = .TRUE.
 end subroutine
 
 subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx, &
@@ -308,17 +326,24 @@ subroutine check_dir_unset(entry)
    end if
 end subroutine
 
-subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_item2_idx, atom_map)
+subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_item2_idx, atom_map, feasible)
 ! Assign one pair of the split part of node node_idx and propagate it
 ! through the links of the node (Pseudocode S3, lines 9-12): the pair goes
 ! to the vertex directory of the first link, then the parts listed in link
 ! i are refined reading the vertex directory of link i and writing that of
 ! link i+1. Every pair fixed on the way is added to atom_map. The
 ! directories written are cleared with clear_node_dirs.
+! feasible is false when the pair choice cannot be refined like the tree
+! (see update_hna_part): the propagation stops there and atom_map holds only
+! part of the pairs of the choice. The caller must drop them (pairs are only
+! appended, so restoring atom_map%n_assigned is enough), clear the
+! directories with clear_node_dirs as after any choice, and not search the
+! subtree of the node for this choice.
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
    integer(IK), intent(in) :: chosen_item1_idx, chosen_item2_idx
    type(partmap_t), intent(inout) :: atom_map
+   logical(LK), intent(out) :: feasible
    integer(IK) :: link_idx, part_idx, first_link, last_link
    integer(IK) :: j
 
@@ -352,10 +377,13 @@ subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_it
       end if
    end if
 
+   feasible = .TRUE.
    do link_idx = first_link, last_link
       do j = cache_arrays%links(link_idx)%first_partref, cache_arrays%links(link_idx)%last_partref
          part_idx = cache_arrays%partref_entries(j)
-         call update_hna_part(cache_arrays, part_idx, link_idx, link_idx + 1, atom_map)
+         call update_hna_part(cache_arrays, part_idx, link_idx, link_idx + 1, atom_map, feasible)
+         ! Parts refined later read the atoms of this one
+         if (.not. feasible) return
       end do
    end do
 end subroutine

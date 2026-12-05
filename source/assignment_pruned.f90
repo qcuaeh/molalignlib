@@ -34,14 +34,19 @@ public assign_atoms_local_pruned
 contains
 
 recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
-      node_idx, greedy_map)
+      node_idx, greedy_map, feasible)
 ! Greedy descent of the assignment tree: every split part is assigned its
 ! closest pair of atoms. The result is a valid assignment whose distance
-! is an upper bound for the pruned search.
+! is an upper bound for the pruned search. When the atoms of a split part
+! are not all equivalent (see assignment_tree) the closest pair may be one
+! the tree cannot refine; the descent then stops with feasible false and
+! greedy_map incomplete (there is no backtracking: the greedy assignment is
+! only a bound).
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
    type(partmap_t), intent(inout) :: greedy_map
+   logical(LK), intent(out) :: feasible
 
    integer(IK) :: i, idx1, idx2
    integer(IK) :: child_node_idx, split_part_idx
@@ -49,6 +54,8 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
    real(RK) :: min_dist, current_dist
    integer(IK) :: greedy_idx1, greedy_idx2
    integer(IK) :: item1_idx, item2_idx
+
+   feasible = .TRUE.
 
    do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
@@ -79,22 +86,30 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
          end do
       end do
 
-      call assign_node_atoms(cache_arrays, child_node_idx, greedy_idx1, greedy_idx2, greedy_map)
-      call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, child_node_idx, &
-            greedy_map)
+      call assign_node_atoms(cache_arrays, child_node_idx, greedy_idx1, greedy_idx2, greedy_map, &
+            feasible)
+      if (feasible) then
+         call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, child_node_idx, &
+               greedy_map, feasible)
+      end if
       call clear_node_dirs(cache_arrays, child_node_idx)
+      if (.not. feasible) return
    end do
 end subroutine
 
 subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist)
 ! Greedy assignment (see recur_assign_atoms_greedy); mapdist is its sum of
-! squared distances
+! squared distances. If the greedy descent reaches a pair choice the tree
+! cannot refine, mapping1 is all zeros and mapdist is huge, so that
+! assign_atoms_local_pruned, which takes mapdist as its budget, prunes
+! nothing and still finds the optimal assignment.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
    real(RK), intent(out) :: mapdist
    ! Local variables
    type(partmap_t) :: greedy_map
+   logical(LK) :: feasible
 
    call submap_init(greedy_map, cache_arrays%n_atom)
 
@@ -102,7 +117,14 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
    call collect_leaf_assignments(cache_arrays, 1, greedy_map)
 
    ! Descend from the root node
-   call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, 1, greedy_map)
+   call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, 1, greedy_map, feasible)
+
+   if (.not. feasible) then
+      allocate (mapping1(cache_arrays%n_atom))
+      mapping1 = 0
+      mapdist = huge(mapdist)
+      return
+   end if
 
    mapdist = sqdistsum(greedy_map%subset(:greedy_map%n_assigned), greedy_map%mapping, coords1, coords2)
 
@@ -153,9 +175,10 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
 ! Branch-and-bound version of recur_assign_atoms_local. total_budget is an
 ! upper bound of the optimal total distance; a subtree is abandoned as soon
 ! as the distance accumulated so far plus a lower bound of the rest
-! (estimate_unassigned_lower_bound) reaches it. success is false when no
-! assignment within the budget exists below this node; it is set on every
-! path.
+! (estimate_unassigned_lower_bound) reaches it. Pair choices that the tree
+! cannot refine (see assignment_tree::assign_node_atoms) are skipped.
+! success is false when no feasible assignment within the budget exists
+! below this node; it is set on every path.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
@@ -167,7 +190,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
    integer(IK) :: child_node_idx, split_part_idx, i, j
    type(partmap_t) :: best_branch_map, branch_map
    real(RK) :: branch_dist, min_branch_dist
-   logical(LK) :: branch_success, child_success
+   logical(LK) :: branch_success, child_success, choice_feasible
    real(RK) :: remaining_budget, lower_bound_estimate
 
    if (size(cache_arrays%nodes(node_idx)%child_indices) == 0) then
@@ -207,7 +230,11 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
          branch_map%n_assigned = 0
 
          ! Individualize the pair and propagate it through the branch
-         call assign_node_atoms(cache_arrays, child_node_idx, 1, j, branch_map)
+         call assign_node_atoms(cache_arrays, child_node_idx, 1, j, branch_map, choice_feasible)
+         if (.not. choice_feasible) then
+            call clear_node_dirs(cache_arrays, child_node_idx)
+            cycle
+         end if
 
          ! Distance of the pairs fixed at this level
          branch_dist = sqdistsum(branch_map%subset(:branch_map%n_assigned), branch_map%mapping, coords1, coords2)
@@ -272,6 +299,7 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
          best_map, mapdist, success)
 
    ! Only fails if SQDIST_TOL does not cover the rounding of the budget
+   ! (the budget is the distance of a feasible assignment, or huge)
    if (.not. success) error stop 'Assignment failed'
 
    if (DEBUG_TESTS) then

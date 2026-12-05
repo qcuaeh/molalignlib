@@ -27,6 +27,26 @@ module refinement
 ! refined at each level after the individualization of their split part,
 ! so the search can replay the refinement; they need no vertex directory,
 ! because the searches keep their own (indexed_list_types).
+!
+! Each split part is individualized by pairing its first atom of molecule 1
+! with one atom of molecule 2, the partner. The atoms of a self-consistent
+! part need not all be equivalent under automorphisms (e.g. in regular
+! graphs, or rings of different sizes whose atoms have the same
+! neighborhoods), so a partner can make the partition uneven although the
+! graphs are isomorphic. The tree is then rebuilt from scratch with the next
+! partner (build_cache_arrays): the partners of the splits, in the order the
+! builder makes them, form a choice list that is searched depth first, the
+! first atom of every split part being tried first. Choosing the partners
+! along an isomorphism keeps the partition even, so isomorphic graphs are
+! only rejected if MAX_TREE_BUILDS builds are not enough. The builder is
+! deterministic, so a split is always made on the same part as long as the
+! choices before it are the same.
+!
+! Partners are given by their position in the part, the part being left in
+! the order it was built: the searches replay a part in the order of its
+! parent's atoms, which is that order, so the partner used to build a node
+! is the one at the same position in the search, and the searches try every
+! position (assignment_tree).
 use parameters
 use common_types
 use sorting
@@ -39,6 +59,23 @@ private
 public refine_hna_partition
 public build_cache_arrays
 public delete_hna_chain
+
+! Builds of the assignment tree tried by build_cache_arrays before the
+! graphs are reported not isomorphic. Graphs whose first build succeeds,
+! which are the vast majority, are built once.
+integer(IK), parameter :: MAX_TREE_BUILDS = 1000
+
+! Partner choices of one build of the assignment tree (see the module
+! header). choice(k) is the position, in its split part, of the partner of
+! molecule 2 of the k-th split; n_option(k) is the size of that part, as
+! recorded by the last build that reached the split. n_split counts the
+! splits of the current build and failed_split is the split after which the
+! partition became uneven, 0 if none.
+type :: build_choices_t
+   integer(IK), dimension(:), allocatable :: choice, n_option
+   integer(IK) :: n_split = 0
+   integer(IK) :: failed_split = 0
+end type
 
 contains
 
@@ -295,15 +332,18 @@ subroutine refine_branched_hna_partition(adjcs1, adjcs2, hna_chain, branch, bran
    call add_link(branch)
 end subroutine
 
-subroutine split_part_first(part, level)
-! Individualize the first pair of part (Pseudocode S2, lines 8-9): its first
-! atoms go to a new first child and the rest to a second child, both added
-! to level and to its vertex directory
+subroutine split_part_first(part, level, partner_pos)
+! Individualize a pair of part (Pseudocode S2, lines 8-9): its first atom of
+! molecule 1 and its atom of molecule 2 at position partner_pos go to a new
+! first child and the rest to a second child, both added to level and to
+! its vertex directory. The order of the atoms of part is not changed.
    type(partition_node_t), pointer, intent(inout) :: part
    type(level_t), intent(inout) :: level
+   integer(IK), intent(in) :: partner_pos
    ! Local variables
    type(partition_node_t), pointer :: child_part
-   type(item_node_t), pointer :: item1, item2
+   type(item_node_t), pointer :: item1, item2, partner
+   integer(IK) :: pos
 
    if (DEBUG_TESTS) then
       ! The searches expect exactly two children, the pair and the rest
@@ -315,15 +355,24 @@ subroutine split_part_first(part, level)
       if (part%n_item1 /= part%n_item2 .or. part%n_item1 < 2) then
          error stop 'split_part_first: part is uneven or has a single pair'
       end if
+      if (partner_pos < 1 .or. partner_pos > part%n_item2) then
+         error stop 'split_part_first: partner position out of range'
+      end if
    end if
+
+   ! Partner of the first atom of molecule 1
+   partner => part%first_item2
+   do pos = 2, partner_pos
+      partner => partner%next_item
+   end do
 
    ! Individualized pair
    child_part => new_child_part(part)
    call link_part(level%parts, child_part)
    call add_new_item1(child_part, part%first_item1%idx)
-   call add_new_item2(child_part, part%first_item2%idx)
+   call add_new_item2(child_part, partner%idx)
    level%itemdir1(part%first_item1%idx)%ptr => child_part
-   level%itemdir2(part%first_item2%idx)%ptr => child_part
+   level%itemdir2(partner%idx)%ptr => child_part
 
    ! Remaining atoms. Each molecule is walked on its own, so that a part
    ! with more atoms of one molecule neither drops atoms of molecule 2 nor
@@ -338,36 +387,41 @@ subroutine split_part_first(part, level)
       item1 => item1%next_item
    end do
 
-   item2 => part%first_item2%next_item
+   item2 => part%first_item2
    do while (associated(item2))
-      call add_new_item2(child_part, item2%idx)
-      level%itemdir2(item2%idx)%ptr => child_part
+      if (.not. associated(item2, partner)) then
+         call add_new_item2(child_part, item2%idx)
+         level%itemdir2(item2%idx)%ptr => child_part
+      end if
       item2 => item2%next_item
    end do
 end subroutine
 
 recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, branch_parts, &
-      branching_part, part_to_split, error_code)
+      branching_part, part_to_split, choices, error_code)
 ! Create a child node of branch for part_to_split, individualize its first
 ! pair and refine to self-consistency (Pseudocode S2, lines 6-14). While a
 ! part with several pairs descending from branching_part remains, it is
 ! split in turn under a new nested node, so the degeneracy of branching_part
 ! is resolved along a single path of nodes. On return branch points to the
 ! deepest node of that path, and branch_parts holds the children of all
-! parts that split on the way.
+! parts that split on the way. The partner of each split is taken from
+! choices; when a split makes the partition uneven, its number is left in
+! choices%failed_split (see build_cache_arrays).
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(level_chain_t), pointer, intent(inout) :: hna_chain
    type(assignment_node_t), pointer, intent(inout) :: branch
    type(part_list_t), intent(inout) :: branch_parts
    type(partition_node_t), pointer, intent(in) :: branching_part
    type(partition_node_t), pointer, intent(inout) :: part_to_split
+   type(build_choices_t), intent(inout) :: choices
    integer(IK), intent(out) :: error_code
    ! Local variables
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: next_part_to_split
    type(level_t), pointer :: level, next_level
    type(partition_node_t), pointer :: child_part
-   integer(IK) :: n_split
+   integer(IK) :: n_split, k
 
    error_code = MOLALIGN_SUCCESS
 
@@ -387,7 +441,12 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
       partref => partref%nextref
    end do
 
-   call split_part_first(part_to_split, next_level)
+   ! Partner of this split (each split individualizes a pair, so there are
+   ! fewer splits than atoms)
+   choices%n_split = choices%n_split + 1
+   k = choices%n_split
+   choices%n_option(k) = part_to_split%n_item2
+   call split_part_first(part_to_split, next_level, choices%choice(k))
 
    child_part => part_to_split%first_child_part
    do while (associated(child_part))
@@ -402,6 +461,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
    end do
 
    if (is_partition_uneven(hna_chain%last_level%parts)) then
+      choices%failed_split = k
       error_code = MOLALIGN_ERROR_NOT_CONFORMERS
       return
    end if
@@ -420,11 +480,12 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 
    if (associated(next_part_to_split)) then
       call split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, branch_parts, branching_part, &
-            next_part_to_split, error_code)
+            next_part_to_split, choices, error_code)
    end if
 end subroutine
 
-recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, branch_parts, error_code)
+recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, branch_parts, &
+      choices, error_code)
 ! Build the subtrees of the independent parts in branch_parts (outer loop
 ! and recursion of Pseudocode S2). Each part that is still a leaf (not
 ! subdivided by earlier individualizations) starts a path of nodes below
@@ -435,6 +496,7 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
    type(level_chain_t), pointer, intent(inout) :: hna_chain
    type(assignment_node_t), pointer, intent(inout) :: branch
    type(part_list_t), intent(in) :: branch_parts
+   type(build_choices_t), intent(inout) :: choices
    integer(IK), intent(out) :: error_code
    ! Local variables
    type(part_list_t) :: new_branch_parts
@@ -449,10 +511,10 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
          new_branch => branch
          ! Candidate list for this subtree only: emptied once it is processed
          call split_dependent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
-               partref%part, partref%part, error_code)
+               partref%part, partref%part, choices, error_code)
          if (error_code == MOLALIGN_SUCCESS) then
             call split_independent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
-                  error_code)
+                  choices, error_code)
          end if
          call clear_part_list(new_branch_parts)
          if (error_code /= MOLALIGN_SUCCESS) return
@@ -469,6 +531,15 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! on error. Fails
 ! with MOLALIGN_ERROR_NOT_CONFORMERS when the bond graphs are found not to
 ! be isomorphic.
+!
+! When a partner makes the partition uneven, the tree is rebuilt with the
+! next choice list in depth-first order (see the module header): the partner
+! of the failed split is advanced, the later splits go back to their first
+! atom, and when the failed split has no partner left, the split before it
+! is advanced instead. The graphs are reported not isomorphic when every
+! choice list has failed or after MAX_TREE_BUILDS builds. The
+! self-consistent partition is built once: only its unevenness is a proof
+! that the graphs are not isomorphic.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
@@ -476,23 +547,55 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
    ! Local variables
    type(level_chain_t), pointer :: hna_chain
    type(partition_node_t), pointer :: hna_tree
+   type(build_choices_t) :: choices
+   integer(IK) :: n_build, k
 
    call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
+
    if (error_code == MOLALIGN_SUCCESS) then
-      call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, cache_arrays, error_code)
+      ! Every split individualizes a pair of atoms
+      allocate (choices%choice(size(adjcs1)), choices%n_option(size(adjcs1)))
+      choices%choice = 1
+      choices%n_option = 0
+
+      do n_build = 1, MAX_TREE_BUILDS
+         choices%n_split = 0
+         choices%failed_split = 0
+         call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, choices, &
+               cache_arrays, error_code)
+         if (error_code /= MOLALIGN_ERROR_NOT_CONFORMERS) exit
+         if (choices%failed_split == 0) exit
+
+         ! Next choice list: advance the last split that has a partner left,
+         ! from the failed one back
+         k = choices%failed_split
+         choices%choice(k + 1:) = 1
+         do while (k >= 1)
+            if (choices%choice(k) < choices%n_option(k)) exit
+            choices%choice(k) = 1
+            k = k - 1
+         end do
+         ! Every choice list failed: the graphs are not isomorphic
+         if (k == 0) exit
+         choices%choice(k) = choices%choice(k) + 1
+      end do
    end if
+
    call delete_hna_chain(hna_chain, hna_tree)
 end subroutine
 
-subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, cache_arrays, error_code)
+subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arrays, error_code)
 ! Build the assignment tree from the self-consistent HNA partition hna_level
 ! (Pseudocode S2) and store it, together with the partition tree and the
 ! adjacency lists, in the fixed-size arrays used by the searches. The
 ! partition is rebuilt under a fresh root with one child per part of
 ! hna_level; all parts with several pairs are the initial candidates for
-! individualization.
+! individualization. The partners of the splits are taken from choices (see
+! build_cache_arrays); hna_level is not modified, so the tree can be
+! rebuilt from it.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(level_t), intent(in) :: hna_level
+   type(build_choices_t), intent(inout) :: choices
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
    ! Local variables
@@ -520,7 +623,8 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, cache_arrays, error
       partref => partref%nextref
    end do
 
-   call split_independent_parts( adjcs1, adjcs2, hna_chain, assignment_tree, branch_parts, error_code)
+   call split_independent_parts( adjcs1, adjcs2, hna_chain, assignment_tree, branch_parts, &
+         choices, error_code)
 
    if (error_code == MOLALIGN_SUCCESS) then
       ! Array representation for the searches

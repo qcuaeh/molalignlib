@@ -239,23 +239,41 @@ subroutine append(list, value)
    list%u = [list%u, value]
 end subroutine
 
-recursive subroutine record_fix_nodes(cache_arrays, node_idx, dry_map, fix_node)
-! Dry descent of the subtree of node node_idx, pairing the first atoms of
-! every split part: fix_node(atom) is the node whose pair choice fixes atom
-! of molecule 1, which does not depend on the choice
+recursive subroutine record_fix_nodes(cache_arrays, node_idx, dry_map, fix_node, feasible)
+! Dry descent of the subtree of node node_idx: fix_node(atom) is the node
+! whose pair choice fixes atom of molecule 1, which does not depend on the
+! choice, so any complete feasible choice gives the same fix_node. The
+! partners of each split part are tried in order, backtracking when a
+! choice leaves a node below with no feasible partner (see
+! assignment_tree::assign_node_atoms). The children of a node are
+! independent, so each one is solved under the same choice of the node.
+! feasible is false when some child has no feasible choice; the partners
+! the tree was built with (refinement) are a feasible choice, so the
+! descent from the root is.
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
    type(partmap_t), intent(inout) :: dry_map
    integer(IK), dimension(:), intent(inout) :: fix_node
-   integer(IK) :: i, child_node_idx, n_before
+   logical(LK), intent(out) :: feasible
+   integer(IK) :: i, j, child_node_idx, n_before
+
+   feasible = .TRUE.
 
    do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
       n_before = dry_map%n_assigned
-      call assign_node_atoms(cache_arrays, child_node_idx, 1, 1, dry_map)
-      fix_node(dry_map%subset(n_before+1:dry_map%n_assigned)) = child_node_idx
-      call record_fix_nodes(cache_arrays, child_node_idx, dry_map, fix_node)
-      call clear_node_dirs(cache_arrays, child_node_idx)
+      do j = 1, cache_arrays%parts(cache_arrays%nodes(child_node_idx)%split_part_idx)%n_item
+         call assign_node_atoms(cache_arrays, child_node_idx, 1, j, dry_map, feasible)
+         if (feasible) then
+            fix_node(dry_map%subset(n_before+1:dry_map%n_assigned)) = child_node_idx
+            call record_fix_nodes(cache_arrays, child_node_idx, dry_map, fix_node, feasible)
+         end if
+         call clear_node_dirs(cache_arrays, child_node_idx)
+         if (feasible) exit
+         ! Pairs are only appended, so the size is enough to roll back
+         dry_map%n_assigned = n_before
+      end do
+      if (.not. feasible) return
    end do
 end subroutine
 
@@ -270,7 +288,7 @@ subroutine build_stereo_plan(cache_arrays, stereo, plan)
    integer(IK), dimension(:), allocatable :: parent, depth, fix_node, path_nodes
    integer(IK) :: members(MAX_COORDNUM + 1), member_nodes(MAX_COORDNUM + 1)
    integer(IK) :: n_node, n_atom, n_member, n_path, u, i, k, a, r, f, v, idx, stage
-   logical(LK) :: is_open, is_maximal, is_full
+   logical(LK) :: is_open, is_maximal, is_full, feasible
    logical(LK), dimension(:), allocatable :: on_path
    type(partmap_t) :: dry_map
 
@@ -297,7 +315,8 @@ subroutine build_stereo_plan(cache_arrays, stereo, plan)
    call submap_init(dry_map, n_atom)
    call collect_leaf_assignments(cache_arrays, 1, dry_map)
    fix_node(dry_map%subset(:dry_map%n_assigned)) = 1
-   call record_fix_nodes(cache_arrays, 1, dry_map, fix_node)
+   call record_fix_nodes(cache_arrays, 1, dry_map, fix_node, feasible)
+   if (.not. feasible) error stop 'build_stereo_plan: no feasible pair choice'
 
    if (DEBUG_TESTS) then
       if (any(fix_node == 0)) error stop 'build_stereo_plan: some atom is never fixed'
@@ -448,6 +467,10 @@ recursive subroutine solve_unit(coords1, coords2, cache_arrays, plan, stereo, im
 ! (node 1) the pairs fixed by the partition play the role of the pair
 ! choice, and the table has a single entry. images holds the pairs fixed on
 ! the path from the root (0 elsewhere); it is restored on return.
+! Pair choices that the tree cannot refine (see
+! assignment_tree::assign_node_atoms) are skipped, and a choice whose child
+! has an empty table offers nothing, so the table of a node with no feasible
+! choice is empty.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    type(stereo_plan_t), intent(in) :: plan
@@ -463,6 +486,7 @@ recursive subroutine solve_unit(coords1, coords2, cache_arrays, plan, stereo, im
    integer(IK) :: n_choice, n_child, n_bits, n_inverted, i, j, k, p, ia, ic, ea, ec
    integer(IK) :: child_node_idx, key
    real(RK) :: own_dist
+   logical(LK) :: feasible
 
    if (node_idx == 1) then
       n_choice = 1
@@ -494,7 +518,11 @@ recursive subroutine solve_unit(coords1, coords2, cache_arrays, plan, stereo, im
       if (node_idx == 1) then
          call collect_leaf_assignments(cache_arrays, 1, level_map)
       else
-         call assign_node_atoms(cache_arrays, node_idx, 1, j, level_map)
+         call assign_node_atoms(cache_arrays, node_idx, 1, j, level_map, feasible)
+         if (.not. feasible) then
+            call clear_node_dirs(cache_arrays, node_idx)
+            cycle
+         end if
       end if
       own1 = level_map%subset(:level_map%n_assigned)
       own2 = level_map%mapping(own1)
@@ -575,7 +603,9 @@ subroutine assign_atoms_stereo(coords1, coords2, cache_arrays, plan, stereo, map
    call solve_unit(coords1, coords2, cache_arrays, plan, stereo, images, 1, root_table)
 
    ! Every open center is resolved at the root or below, so the root table
-   ! has a single key
+   ! has a single key. It has an entry because the pair choices the tree
+   ! was built with are feasible (see assignment_tree::assign_node_atoms).
+   if (root_table%n == 0) error stop 'assign_atoms_stereo: no feasible assignment'
    if (root_table%n /= 1) error stop 'assign_atoms_stereo: the root table has more than one entry'
    best = root_table%used(1)
 

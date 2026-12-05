@@ -49,7 +49,8 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
 ! ranked candidates as the register holds. mapdiff is 0, or with stereo the
 ! number of centers the assignment inverts (stereo_tags::count_inverted_centers,
 ! on the bond graphs of cache_arrays). The rotation of the records is not
-! set here.
+! set here. Pair choices that the tree cannot refine (see
+! assignment_tree::assign_node_atoms) are skipped.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
@@ -59,6 +60,7 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
 
    integer(IK) :: split_part_idx, j
    integer(IK) :: saved_n_assigned, n_inverted
+   logical(LK) :: feasible
    integer(IK), dimension(:), allocatable :: mapping1
    real(RK) :: total_dist
 
@@ -96,9 +98,11 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
       ! Pairs are only appended, so the size is enough to roll back
       saved_n_assigned = this_map%n_assigned
 
-      call assign_node_atoms(cache_arrays, node_idx, 1, j, this_map)
-      call recur_assign_atoms_global(coords1, coords2, cache_arrays, node_idx + 1, &
-            this_map, register, stereo)
+      call assign_node_atoms(cache_arrays, node_idx, 1, j, this_map, feasible)
+      if (feasible) then
+         call recur_assign_atoms_global(coords1, coords2, cache_arrays, node_idx + 1, &
+               this_map, register, stereo)
+      end if
 
       this_map%n_assigned = saved_n_assigned
       call clear_node_dirs(cache_arrays, node_idx)
