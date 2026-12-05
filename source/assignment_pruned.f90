@@ -128,7 +128,7 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
 
    mapdist = sqdistsum(greedy_map%subset(:greedy_map%n_assigned), greedy_map%mapping, coords1, coords2)
 
-   call get_mapping(greedy_map, mapping1)
+   call get_mapping(cache_arrays, greedy_map, mapping1)
 end subroutine
 
 function estimate_unassigned_lower_bound(coords1, coords2, cache_arrays, node_idx) result(lower_bound)
@@ -322,7 +322,7 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
    end block
    end if
 
-   call get_mapping(best_map, mapping1)
+   call get_mapping(cache_arrays, best_map, mapping1)
 end subroutine
 
 end module

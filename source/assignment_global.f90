@@ -67,7 +67,7 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
    ! All split parts assigned: score the complete assignment
    if (node_idx > size(cache_arrays%nodes)) then
       total_dist = least_sqdistsum(this_map%subset(:this_map%n_assigned), this_map%mapping, coords1, coords2)
-      call get_mapping(this_map, mapping1)
+      call get_mapping(cache_arrays, this_map, mapping1)
 
       n_inverted = 0
       if (present(stereo)) then

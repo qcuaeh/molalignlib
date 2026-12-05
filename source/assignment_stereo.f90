@@ -71,6 +71,7 @@ use permutation
 use euclidean
 use indexed_list_types
 use stereo_tags
+use adjacency
 use assignment_tree
 implicit none
 private
@@ -620,6 +621,10 @@ subroutine assign_atoms_stereo(coords1, coords2, cache_arrays, plan, stereo, map
       integer(IK) :: k, n_check
       if (.not. is_permutation(mapping1)) then
          error stop 'assign_atoms_stereo: assignment is not a permutation'
+      end if
+      ! See assignment_tree::get_mapping
+      if (adjacencydiff(mapping1, cache_arrays%adjcs1, cache_arrays%adjcs2) /= 0) then
+         error stop 'assign_atoms_stereo: assignment is not an isomorphism'
       end if
       if (abs(mapdist - sqdistsum(mapping1, coords1, coords2)) > SQDIST_TOL) then
          error stop 'assign_atoms_stereo: accumulated distance does not match the assignment'

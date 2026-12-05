@@ -148,7 +148,7 @@ subroutine assign_atoms_local(coords1, coords2, cache_arrays, mapping1, total_di
       end if
    end if
 
-   call get_mapping(best_map, mapping1)
+   call get_mapping(cache_arrays, best_map, mapping1)
 end subroutine
 
 end module

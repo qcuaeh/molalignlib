@@ -53,6 +53,7 @@ use parameters
 use common_types
 use permutation
 use sorting
+use adjacency
 use indexed_list_types
 implicit none
 private
@@ -113,12 +114,18 @@ function find_child_part_array(cache_arrays, parent_idx, signature_size, signatu
    child_relative_idx = 0
 end function
 
-subroutine get_mapping(atom_map, mapping1)
+subroutine get_mapping(cache_arrays, atom_map, mapping1)
 ! Export a complete atom_map as a permutation array. Once a search is over
 ! every atom of the tree has been assigned, so every entry of
 ! atom_map%mapping is defined and it can be copied as it is (see
 ! permutation::partmap_t). A full subset means a complete map because
 ! submap_add rejects repeated atoms under DEBUG_TESTS.
+! Under DEBUG_TESTS the map must also be an isomorphism of the bond graphs
+! of cache_arrays, bond types included. The searches combine the choices of
+! independent subtrees freely, which is only sure to give an isomorphism
+! when the atoms of every split part are equivalent under automorphisms;
+! the feasibility checks of assign_node_atoms do not prove it otherwise.
+   type(array_trees_t), intent(in) :: cache_arrays
    type(partmap_t), intent(in) :: atom_map
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
 
@@ -133,6 +140,9 @@ subroutine get_mapping(atom_map, mapping1)
    if (DEBUG_TESTS) then
       if (.not. is_permutation(mapping1)) then
          error stop 'get_mapping: assignment is not a permutation'
+      end if
+      if (adjacencydiff(mapping1, cache_arrays%adjcs1, cache_arrays%adjcs2) /= 0) then
+         error stop 'get_mapping: assignment is not an isomorphism'
       end if
    end if
 end subroutine
