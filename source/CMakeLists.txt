@@ -1,9 +1,5 @@
 set(FORTRAN_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
-# The molalignlib library is consumed by the C/Cython bindings, so it needs
-# the ISO-C-compatible kinds module.
-set(KINDS_MODULE kinds_iso_c.f90)
-
 # ---------------------------------------------------------------------------
 # Helper: append one module (by filename, relative to FORTRAN_SRC_DIR)
 # to a source list variable. A macro runs in the caller's scope, so it
@@ -20,7 +16,6 @@ endmacro()
 # procedures, which uses the core modules.
 # ---------------------------------------------------------------------------
 set(LIB_SOURCES "")
-add_module_source(LIB_SOURCES ${KINDS_MODULE})
 
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/modules.txt _module_lines)
 foreach(line ${_module_lines})
@@ -37,7 +32,6 @@ add_module_source(LIB_SOURCES molalignlib.f90)
 
 # ---------------------------------------------------------------------------
 # Target: molalignlib (libmolalignlib.a)
-#   Uses kinds_iso_c.f90 (for C bindings). Part of the default build.
 #   All module sources live here, including molalignlib.f90. The programs
 #   below and the Python extension (see bindings/python/CMakeLists.txt) all
 #   link against this one target, so nothing is compiled twice.

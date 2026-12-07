@@ -33,8 +33,6 @@ build_library() {
    else
       comp_flags+=("${build_flags[@]}")
    fi
-   # Compile the kinds module first since every other module depends on it
-   compile_module "$kinds_module"
    while read -r filename; do
       compile_module "$filename"
    done < <(grep -Ehv '^$|^#' "$srcdir/modules.txt")
@@ -51,10 +49,6 @@ build_programs() {
 
 srcdir=.
 blddir=build
-
-# make.sh builds the standalone Fortran programs (no C bindings needed),
-# so it uses the plain-Fortran kinds module.
-kinds_module=kinds_iso_fortran.f90
 
 if test ! -e "$blddir"; then
    mkdir -p "$blddir"
