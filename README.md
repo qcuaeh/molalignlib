@@ -33,8 +33,8 @@ Both methods are available as command-line programs, as C functions in a static 
 > |--|-----|-----|
 > | Methods | Near-congruence algorithm for rigid molecules and clusters (2023) | The 2023 algorithm (`atormsd`) plus HNA partitioning for conformers (2026, `conformsd`) |
 > | Programs | `molalign` | `atormsd` and `conformsd`, with new options |
-> | C API | None | `ato_rmsd` and `confo_rmsd` (`molalignlib.h`) |
-> | Python API | `assign_atoms` on ASE `Atoms` objects | `Molecule` class with `ato_rmsd` and `confo_rmsd` methods, files read with chemfiles |
+> | C API | None | `molalignlib_atormsd` and `molalignlib_conformsd` (`molalignlib.h`) |
+> | Python API | `assign_atoms` on ASE `Atoms` objects | `Molecule` class with `atormsd` and `conformsd` methods, files read with chemfiles |
 > | Build | `build.sh` | CMake (programs and C library) or conda/pip (Python) |
 
 
@@ -46,14 +46,14 @@ Table of Contents
    - [atormsd](#atormsd)
    - [conformsd](#conformsd)
 4. [C Bindings](#c-bindings)
-   - [ato_rmsd](#ato_rmsd)
-   - [confo_rmsd](#confo_rmsd)
+   - [molalignlib_atormsd](#molalignlib_atormsd)
+   - [molalignlib_conformsd](#molalignlib_conformsd)
    - [Demo programs](#demo-programs)
 5. [Python Bindings](#python-bindings)
    - [Installation](#installation)
    - [Molecule](#molecule)
-   - [Molecule.ato_rmsd](#moleculeato_rmsd)
-   - [Molecule.confo_rmsd](#moleculeconfo_rmsd)
+   - [Molecule.atormsd](#moleculeatormsd)
+   - [Molecule.conformsd](#moleculeconformsd)
    - [RMSDResult](#rmsdresult)
 6. [Runnable Examples](#runnable-examples)
 7. [Algorithm Notes](#algorithm-notes)
@@ -67,8 +67,8 @@ MolAlignLib exposes two distinct RMSD calculation modes:
 
 | Program | C function | Python method | When to use |
 |---------|------------|---------------|-------------|
-| **atormsd** | `ato_rmsd` | `Molecule.ato_rmsd` | Unstructured atom clusters (no bond topology required) |
-| **conformsd** | `confo_rmsd` | `Molecule.confo_rmsd` | Molecular conformers (bond topology guides atom matching via HNA partitioning) |
+| **atormsd** | `molalignlib_atormsd` | `Molecule.atormsd` | Unstructured atom clusters (no bond topology required) |
+| **conformsd** | `molalignlib_conformsd` | `Molecule.conformsd` | Molecular conformers (bond topology guides atom matching via HNA partitioning) |
 
 Both modes support:
 - **Alignment** (`-align`): optimally rotate and translate one structure onto the other.
@@ -247,10 +247,10 @@ ifx -nofor-main program.o -o program -L build/source -lmolalignlib
 - **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
 - **`transform_list`:** `max_records*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
 
-### ato_rmsd
+### molalignlib_atormsd
 
 ```c
-void ato_rmsd(
+void molalignlib_atormsd(
     int n_atom1, const int *atom_data1, const double *coords1,
     int n_atom2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
@@ -286,7 +286,7 @@ int main(void)
     double rmsd_list[5], transform_list[5 * 16];
     int    mapping_list[5 * 3], n_record, error_code;
 
-    ato_rmsd(
+    molalignlib_atormsd(
         3, ad1, xy1,
         3, ad2, xy2,
         /*align=*/true, /*remap=*/true,
@@ -305,10 +305,10 @@ int main(void)
 }
 ```
 
-### confo_rmsd
+### molalignlib_conformsd
 
 ```c
-void confo_rmsd(
+void molalignlib_conformsd(
     int n_atom1, const int *atom_data1, const double *coords1,
     int n_bond1, const int *bond_data1,
     int n_atom2, const int *atom_data2, const double *coords2,
@@ -323,7 +323,7 @@ void confo_rmsd(
     double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalignlib.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass 0.4 for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `keepstereo_flag` and `prune_flag` cannot both be true (`MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS`); `prune_flag` is unrelated to the `prune_flag` of `ato_rmsd`, which takes a tolerance.
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalignlib.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass 0.4 for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `keepstereo_flag` and `prune_flag` cannot both be true (`MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS`); `prune_flag` is unrelated to the `prune_flag` of `molalignlib_atormsd`, which takes a tolerance.
 
 ```c
 #include <stdio.h>
@@ -348,7 +348,7 @@ int main(void)
     double rmsd_list[1], transform_list[16];
     int    mapping_list[4], n_record, error_code;   /* n_padding = 4 */
 
-    confo_rmsd(
+    molalignlib_conformsd(
         4, ad1, xy1, 3, bd1,
         4, ad2, xy2, 3, bd2,
         /*align=*/true, /*remap=*/true,
@@ -370,9 +370,9 @@ int main(void)
 
 ### Demo programs
 
-`examples/ato_rmsd.c` is a minimal program built on `ato_rmsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the `ato_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`), and running it without arguments lists them.
+`examples/atormsd_demo.c` is a minimal program built on `molalignlib_atormsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`), and running it without arguments lists them.
 
-`examples/confo_rmsd.c` does the same with `confo_rmsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the `confo_rmsd` arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-keepstereo`, `-prune`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
+`examples/conformsd_demo.c` does the same with `molalignlib_conformsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-keepstereo`, `-prune`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
 
 
 Python Bindings
@@ -409,12 +409,12 @@ Without `@2.x`, pip installs 1.x. From a clone of the `2.x` branch, use `python3
 
 ### Molecule
 
-`Molecule` is a set of atoms with 3-D coordinates and an optional bond table. It can be compared in two ways, one method per algorithm. In `mol0.ato_rmsd(mol1)` and `mol0.confo_rmsd(mol1)`, `mol0` is the reference: it stays fixed, and `mol1` is aligned and reordered onto it.
+`Molecule` is a set of atoms with 3-D coordinates and an optional bond table. It can be compared in two ways, one method per algorithm. In both, the molecule the method is called on is the reference: it stays fixed, and the other one is aligned and reordered onto it.
 
 | Method | Bonds |
 |--------|-------|
-| [`ato_rmsd`](#moleculeato_rmsd) | Ignored; atoms are matched within atom types only. For metal clusters, nanoparticles and other systems where connectivity is absent or irrelevant |
-| [`confo_rmsd`](#moleculeconfo_rmsd) | Required (from the bond table, or inferred from geometry with `rebond=True`). Guarantees chemically valid assignments for any degree of topological symmetry |
+| [`atormsd`](#moleculeatormsd) | Ignored; atoms are matched within atom types only. For metal clusters, nanoparticles and other systems where connectivity is absent or irrelevant |
+| [`conformsd`](#moleculeconformsd) | Required (from the bond table, or inferred from geometry with `rebond=True`). Guarantees chemically valid assignments for any degree of topological symmetry |
 
 ```python
 from molalignlib import Molecule, read_frames
@@ -489,14 +489,14 @@ mol.write("output.sdf", comment="my molecule")
 mol.write("output.xyz")  # coordinates and symbols only
 ```
 
-### Molecule.ato_rmsd
+### Molecule.atormsd
 
 Compares the two molecules as unstructured atom clusters; bonds are ignored.
 
 ```python
 mol0 = Molecule.from_file("mol1.xyz")
 mol1 = Molecule.from_file("mol2.xyz")
-result = mol0.ato_rmsd(mol1, align=True, remap=True)
+result = mol0.atormsd(mol1, align=True, remap=True)
 print(result.rmsd)
 ```
 
@@ -517,14 +517,14 @@ print(result.rmsd)
 | **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
 | **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
 
-### Molecule.confo_rmsd
+### Molecule.conformsd
 
 Compares the two molecules as conformers: both must have the same bond graph, and assignments always respect it. A molecule without bonds (e.g. read from XYZ) needs `rebond=True`.
 
 ```python
 mol0 = Molecule.from_file("conf1.sdf")
 mol1 = Molecule.from_file("conf2.sdf")
-result = mol0.confo_rmsd(mol1, align=True, remap=True)
+result = mol0.conformsd(mol1, align=True, remap=True)
 print(result.rmsd)              # float, Å
 print(result.mapping)           # int32 array, 0-based
 print(result.transform)         # 4×4 float64 array
@@ -532,7 +532,7 @@ print(result.transform)         # 4×4 float64 array
 # XYZ input has no bond table: infer connectivity from geometry
 mol0 = Molecule.from_file("conf1.xyz")
 mol1 = Molecule.from_file("conf2.xyz")
-result = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
+result = mol0.conformsd(mol1, align=True, remap=True, rebond=True)
 ```
 
 | Parameter | Type | Default | Description |
@@ -555,9 +555,9 @@ result = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
 | **max_frags** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
 | **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
 | **keep_stereo** | `bool` | `False` | Keep the handedness of sp3 centers (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
-| **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `ato_rmsd`, it has no tolerance |
+| **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `atormsd`, it has no tolerance |
 
-In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`ato_rmsd`), `keep_stereo=True` with `prune=True` (`confo_rmsd`), and any error reported by the library (e.g. molecules that are not isomers, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
+In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), `keep_stereo=True` with `prune=True` (`conformsd`), and any error reported by the library (e.g. molecules that are not isomers, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
 
 ### RMSDResult
 
@@ -572,14 +572,14 @@ Both methods return the best solution as an `RMSDResult`:
 `apply_to` returns a new `Molecule`, aligned and reordered to match the reference, with its bonds renumbered so it can be written with connectivity:
 
 ```python
-result = mol0.confo_rmsd(mol1, align=True, remap=True)
+result = mol0.conformsd(mol1, align=True, remap=True)
 result.apply_to(mol1).write("aligned.sdf")
 ```
 
 When `max_records` is given (even as 1), a list of up to that many `RMSDResult` objects is returned instead, best first. It only has more than one element with `align=True, remap=True`, and it may be shorter than requested:
 
 ```python
-results = mol0.ato_rmsd(mol1, align=True, remap=True, max_records=5)
+results = mol0.atormsd(mol1, align=True, remap=True, max_records=5)
 for i, result in enumerate(results):
     print(f"Solution {i}: RMSD = {result.rmsd:.4f} Å")
 ```
@@ -625,7 +625,7 @@ With `-prune TOL`, two atoms are never paired if their sorted distances to the a
 
 ### Hydrogens and padding atoms
 
-With `-heavy`, the two molecules may have different numbers of hydrogens. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atom1, n_atom2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. Hydrogens are not part of the RMSD and are paired afterwards with atoms of the same element: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded heavy atom first, then by distance, and finally with whatever atoms are left. `ato_rmsd` and `Molecule.ato_rmsd` pair them by distance only. With `-coords`, padding atoms are written as dummy atoms `X` placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atom1, n_atom2)` atoms; the C demo program does the same with `-coords`. In Python, `RMSDResult.apply_to` fills missing lines with padding atoms (`"X"`), which can be written but not compared.
+With `-heavy`, the two molecules may have different numbers of hydrogens. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atom1, n_atom2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. Hydrogens are not part of the RMSD and are paired afterwards with atoms of the same element: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded heavy atom first, then by distance, and finally with whatever atoms are left. The cluster comparison of the C and Python bindings pairs them by distance only. With `-coords`, padding atoms are written as dummy atoms `X` placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atom1, n_atom2)` atoms; the C demo program does the same with `-coords`. In Python, `RMSDResult.apply_to` fills missing lines with padding atoms (`"X"`), which can be written but not compared.
 
 ### Molecular fragments
 

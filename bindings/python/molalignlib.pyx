@@ -1,9 +1,8 @@
 # cython: language_level=3
 """
 Python interface of MolAlignLib, compiled with Cython into a single
-extension module. The low-level wrappers _ato_rmsd and _confo_rmsd call the
-C functions of molalignlib.h directly; the high-level classes below are built
-on them.
+extension module. Private low-level wrappers call the C functions of
+molalignlib.h directly; the high-level classes below are built on them.
 
 Supported file formats (via chemfiles):
   - XYZ        (.xyz)
@@ -16,16 +15,16 @@ Classes
 Molecule
     A set of atoms with 3-D coordinates and an optional bond table. The same
     object can be compared in two ways, one method per algorithm of the
-    library. In mol0.ato_rmsd(mol1) and mol0.confo_rmsd(mol1), mol0 (self)
-    is the reference: it stays fixed, and mol1 (other) is aligned and
-    reordered onto it.
+    library. In both, the molecule the method is called on (self) is the
+    reference: it stays fixed, and the other one is aligned and reordered
+    onto it.
 
-    ato_rmsd(other, ...)
-        Unstructured comparison (ato_rmsd). Bonds are ignored and
-        atoms are matched only within atom types.
+    atormsd(other, ...)
+        Unstructured comparison. Bonds are ignored and atoms are matched
+        only within atom types.
 
-    confo_rmsd(other, ...)
-        Conformer comparison (confo_rmsd). Atom assignments always
+    conformsd(other, ...)
+        Conformer comparison. Atom assignments always
         respect the bond topology (HNA partitioning); both molecules must
         have the same bond graph. With keep_stereo=True the mappings also
         keep the handedness of the sp3 centers (e.g. no swapped methyl
@@ -71,8 +70,8 @@ np.import_array()
 # Low-level wrappers of the C functions (molalignlib.h)                       #
 # =========================================================================== #
 
-# The C functions keep their names; the Python wrappers below are private
-# (_ato_rmsd, _confo_rmsd). Validation, buffer allocation, error
+# Each C function has a private Python wrapper below, named after it
+# without the molalignlib_ prefix. Validation, buffer allocation, error
 # handling and result packing are shared helpers.
 cdef extern from "molalignlib.h":
     # Error codes of the error_code argument, taken from molalignlib.h so
@@ -90,7 +89,7 @@ cdef extern from "molalignlib.h":
     enum: MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE
     enum: MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
 
-    void ato_rmsd(
+    void molalignlib_atormsd(
         int n_atom1, const int *atom_data1, const double *coords1,
         int n_atom2, const int *atom_data2, const double *coords2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
@@ -101,7 +100,7 @@ cdef extern from "molalignlib.h":
         double *rmsd_list, int *mapping_list,
         double *transform_list, int *n_record, int *error_code)
 
-    void confo_rmsd(
+    void molalignlib_conformsd(
         int n_atom1, const int *atom_data1, const double *coords1,
         int n_bond1, const int *bond_data1,
         int n_atom2, const int *atom_data2, const double *coords2,
@@ -246,10 +245,10 @@ cdef _pack_outputs(double *rmsd_list, int *mapping_list, double *transform_list,
 
 
 # --------------------------------------------------------------------------- #
-# _ato_rmsd                                                                    #
+# _atormsd                                                                    #
 # --------------------------------------------------------------------------- #
 
-def _ato_rmsd(
+def _atormsd(
     np.ndarray[np.int32_t,   ndim=2] atom_data1,
     np.ndarray[np.float64_t, ndim=2] coords1,
     np.ndarray[np.int32_t,   ndim=2] atom_data2,
@@ -269,7 +268,7 @@ def _ato_rmsd(
     int    max_records = 1,
 ):
     """
-    Thin wrapper around the C ``ato_rmsd`` function (see molalignlib.h
+    Thin wrapper around the C ``molalignlib_atormsd`` function (see molalignlib.h
     for the meaning of the flags).
 
     Parameters
@@ -297,8 +296,12 @@ def _ato_rmsd(
     rmsd : float64 ndarray, shape (n_record,)
         RMSD of each returned candidate solution, best first.
     mapping : int32 ndarray, shape (n_record, n_padding) — 0-based
-        ``n_padding = max(n_atom1, n_atom2)``; same padding convention as
-        ``confo_rmsd``. Sizes can only differ when ``heavy_flag=True``.
+        ``n_padding = max(n_atom1, n_atom2)``. Each row is a permutation of
+        ``0..n_padding-1``; entry ``j`` is the atom of cluster 2 placed on line
+        ``j`` of cluster 1. The smaller cluster is padded with padding atoms
+        appended after its real atoms: values ``>= n_atom2`` denote padding
+        atoms of cluster 2, and entries ``j >= n_atom1`` hold the extra atoms
+        of cluster 2. Sizes can only differ when ``heavy_flag=True``.
     transform : float64 ndarray, shape (n_record, 4, 4)
         Homogeneous matrices mapping the input coordinates of molecule 2 to
         the molecule-1 frame. With ``mirror_flag=True`` the 3x3 block
@@ -336,7 +339,7 @@ def _ato_rmsd(
     _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
-        ato_rmsd(
+        molalignlib_atormsd(
             n1,
             <const int    *>atom_data1.data,
             <const double *>coords1.data,
@@ -352,7 +355,7 @@ def _ato_rmsd(
             transform_list, &n_record, &err,
         )
 
-        _raise_on_error(err, "ato_rmsd")
+        _raise_on_error(err, "molalignlib_atormsd")
 
         rmsd, mapping, transform = _pack_outputs(
             rmsd_list, mapping_list, transform_list, n_padding, n_record
@@ -366,10 +369,10 @@ def _ato_rmsd(
 
 
 # --------------------------------------------------------------------------- #
-# _confo_rmsd                                                                  #
+# _conformsd                                                                  #
 # --------------------------------------------------------------------------- #
 
-def _confo_rmsd(
+def _conformsd(
     np.ndarray[np.int32_t,   ndim=2] atom_data1,
     np.ndarray[np.float64_t, ndim=2] coords1,
     np.ndarray[np.int32_t,   ndim=2] atom_data2,
@@ -396,7 +399,7 @@ def _confo_rmsd(
     int  max_records     = 1,
 ):
     """
-    Thin wrapper around the C ``confo_rmsd`` function (see
+    Thin wrapper around the C ``molalignlib_conformsd`` function (see
     molalignlib.h for the meaning of the flags).
 
     Parameters
@@ -430,7 +433,7 @@ def _confo_rmsd(
         Branch-and-bound pruning of the assignment search at each
         orientation of the random search. The assignments are the same;
         only the speed differs. Unrelated to the ``prune_flag`` of
-        ``_ato_rmsd``, which has a tolerance. Incompatible with
+        ``_atormsd``, which has a tolerance. Incompatible with
         ``keepstereo_flag``.
     align_flag, remap_flag : bool, default False
         Optimally superpose molecule 2, and search the atom permutation
@@ -518,7 +521,7 @@ def _confo_rmsd(
     _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
-        confo_rmsd(
+        molalignlib_conformsd(
             n1,
             <const int    *>atom_data1.data,
             <const double *>coords1.data,
@@ -539,7 +542,7 @@ def _confo_rmsd(
             transform_list, &n_record, &err,
         )
 
-        _raise_on_error(err, "confo_rmsd")
+        _raise_on_error(err, "molalignlib_conformsd")
 
         rmsd, mapping, transform = _pack_outputs(
             rmsd_list, mapping_list, transform_list, n_padding, n_record
@@ -730,7 +733,7 @@ _CHEMFILES_BOND_LABELS = {
 # ---------------------------------------------------------------------------
 
 class RMSDResult(object):
-    """Return value of Molecule.ato_rmsd and Molecule.confo_rmsd."""
+    """Return value of the comparison methods of Molecule."""
 
     def __init__(self, rmsd, mapping, transform):
         self.rmsd = rmsd
@@ -968,8 +971,8 @@ class Molecule(object):
     """
     A set of atoms with 3-D coordinates and an optional bond table.
 
-    Use ato_rmsd to compare it as an unstructured cluster (bonds ignored)
-    and confo_rmsd to compare it as a conformer (same bond graph required).
+    Use atormsd to compare it as an unstructured cluster (bonds ignored)
+    and conformsd to compare it as a conformer (same bond graph required).
     In both, this molecule is the reference: the other molecule is aligned
     and reordered onto it.
     """
@@ -987,7 +990,7 @@ class Molecule(object):
             ``[[a1, a2, bond_type], ...]`` with 1-based atom indices; every
             row is a bond. bond_type is a bond type code (see
             bond_type_code), only used with ``use_bond_type=True``.
-            Defaults to no bonds. Required by confo_rmsd unless
+            Defaults to no bonds. Required by conformsd unless
             connectivity is inferred with ``rebond=True``.
 
         labels : sequence of int, optional
@@ -1126,9 +1129,9 @@ class Molecule(object):
         if not isinstance(other, Molecule):
             raise TypeError("Expected Molecule, got {}".format(type(other).__name__))
 
-    # -- ato_rmsd ------------------------------------------------------------
+    # -- atormsd -------------------------------------------------------------
 
-    def ato_rmsd(
+    def atormsd(
         self,
         other,
         align=False,
@@ -1146,9 +1149,9 @@ class Molecule(object):
         max_records=None,
     ):
         """
-        Compare as unstructured atom clusters (ato_rmsd); bonds are
-        ignored. This molecule (self) is the reference: other is aligned
-        and reordered onto it (see RMSDResult.apply_to).
+        Compare as unstructured atom clusters; bonds are ignored. This
+        molecule (self) is the reference: other is aligned and reordered
+        onto it (see RMSDResult.apply_to).
 
         By default (max_records not given) returns the best solution as a
         single RMSDResult. When max_records is given, returns a list of up to
@@ -1180,7 +1183,7 @@ class Molecule(object):
         if prune and prune_tol is None:
             raise ValueError("prune_tol is required when prune=True")
 
-        rmsd_vals, maps, tfs = _ato_rmsd(
+        rmsd_vals, maps, tfs = _atormsd(
             self._atom_data, self._coords,
             other._atom_data, other._coords,
             align_flag=align,
@@ -1199,9 +1202,9 @@ class Molecule(object):
         )
         return _make_results(rmsd_vals, maps, tfs, max_records)
 
-    # -- confo_rmsd ----------------------------------------------------------
+    # -- conformsd -----------------------------------------------------------
 
-    def confo_rmsd(
+    def conformsd(
         self,
         other,
         align=False,
@@ -1224,10 +1227,10 @@ class Molecule(object):
         prune=False,
     ):
         """
-        Compare as conformers (confo_rmsd): atom assignments always
-        respect the bond topology, so both molecules must have the same bond
-        graph. This molecule (self) is the reference: other is aligned and
-        reordered onto it (see RMSDResult.apply_to).
+        Compare as conformers: atom assignments always respect the bond
+        topology, so both molecules must have the same bond graph. This
+        molecule (self) is the reference: other is aligned and reordered
+        onto it (see RMSDResult.apply_to).
 
         By default (max_records not given) returns the best solution as a
         single RMSDResult. When max_records is given, returns a list of up to
@@ -1289,7 +1292,7 @@ class Molecule(object):
 
         prune=True enables branch-and-bound pruning of the assignment search
         at each orientation of the random search. It gives the same
-        assignments, possibly faster. Unlike the prune option of ato_rmsd
+        assignments, possibly faster. Unlike the prune option of atormsd
         it has no tolerance. It cannot be combined with keep_stereo
         (ValueError).
         """
@@ -1300,7 +1303,7 @@ class Molecule(object):
         bond_data1 = None if rebond else self._bond_data
         bond_data2 = None if rebond else other._bond_data
 
-        rmsd_vals, maps, tfs = _confo_rmsd(
+        rmsd_vals, maps, tfs = _conformsd(
             self._atom_data, self._coords,
             other._atom_data, other._coords,
             bond_data1=bond_data1,

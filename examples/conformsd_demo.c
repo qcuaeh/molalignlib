@@ -1,22 +1,22 @@
-/* confo_rmsd.c
+/* conformsd_demo.c
  *
- * Minimal demo of confo_rmsd: reads two MOL/SDF files (V2000, first record),
- * passes their atoms, coordinates and bonds to the library, and prints the
- * results. It shows how to pack the input arrays (bonds included, with bond
- * type codes), size the output buffers, interpret the returned permutations,
- * and apply the returned transforms.
+ * Minimal demo of molalignlib_conformsd: reads two MOL/SDF files (V2000,
+ * first record), passes their atoms, coordinates and bonds to the library,
+ * and prints the results. It shows how to pack the input arrays (bonds
+ * included, with bond type codes), size the output buffers, interpret the
+ * returned permutations, and apply the returned transforms.
  *
  * Compile:
- *   gcc confo_rmsd.c -o confo_rmsd \
+ *   gcc conformsd_demo.c -o conformsd_demo \
  *       -I path/to/molalignlib.h/directory \
  *       -L path/to/libmolalignlib.a/directory \
  *       -lmolalignlib -lgfortran -lm
  *
  * Run:
- *   ./confo_rmsd file1.sdf file2.sdf [options]
+ *   ./conformsd_demo file1.sdf file2.sdf [options]
  *
  * Run it without arguments for the list of options. Each option sets the
- * confo_rmsd argument of the same name (see molalignlib.h).
+ * molalignlib_conformsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
  * permutation that maps molecule 2 onto molecule 1. With -coords, molecule
@@ -94,7 +94,7 @@ static int bond_type_code(int v2000_type)
 /* ---- MOL/SDF files ---- */
 
 /* Read the first record of a V2000 MOL/SDF file into the flat arrays
- * confo_rmsd takes:
+ * molalignlib_conformsd takes:
  *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2, labels 0)
  *   coords:    [x0, y0, z0, x1, ...]                  (n_atom*3)
  *   bond_data: [atom1_0, atom2_0, type_0, ...]        (n_bond*3, 1-based)
@@ -184,7 +184,7 @@ static void print_usage(const char *prog)
 {
     fprintf(stderr,
         "Usage: %s file1.sdf file2.sdf [options]\n\n"
-        "Calculate the symmetry-corrected RMSD between two conformers with confo_rmsd.\n"
+        "Calculate the symmetry-corrected RMSD between two conformers with molalignlib_conformsd.\n"
         "Files are MOL/SDF V2000; only the first record is read.\n\n"
         "Options:\n"
         "  -align            Align molecule 2 onto molecule 1\n"
@@ -227,7 +227,7 @@ static const char *error_message(int error_code)
 
 int main(int argc, char **argv)
 {
-    /* confo_rmsd arguments, with the defaults of the conformsd program */
+    /* molalignlib_conformsd arguments, with the defaults of the conformsd program */
     bool align = false, remap = false, heavy = false, massweight = false;
     bool mirror = false, rebond = false, usebondtype = false;
     bool keepstereo = false, prune = false;
@@ -287,7 +287,7 @@ int main(int argc, char **argv)
 
     fflush(stdout);   /* -printstats and -printassigntree output is written by the library */
 
-    confo_rmsd(
+    molalignlib_conformsd(
         n_atom1, atom_data1, coords1, n_bond1, bond_data1,
         n_atom2, atom_data2, coords2, n_bond2, bond_data2,
         align, remap, heavy, massweight,

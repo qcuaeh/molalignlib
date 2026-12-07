@@ -13,8 +13,8 @@
 #
 # There are two ways to compare two structures, one per algorithm:
 #
-# * `mol0.ato_rmsd(mol1, ...)` compares them as **unstructured atom clusters**: bonds are ignored.
-# * `mol0.confo_rmsd(mol1, ...)` compares them as **conformers**: atom assignments always respect the bond graph.
+# * `mol0.atormsd(mol1, ...)` compares them as **unstructured atom clusters**: bonds are ignored.
+# * `mol0.conformsd(mol1, ...)` compares them as **conformers**: atom assignments always respect the bond graph.
 #
 # In both, `mol0` is the reference: it stays fixed, and `mol1` is aligned and reordered onto it.
 
@@ -28,7 +28,7 @@ from molalignlib import (
 # %% [markdown]
 # ## 1. Symmetry-corrected RMSD of two conformers
 #
-# The most common use: read two conformers of a molecule and compare them with `confo_rmsd`. `Molecule.from_file` reads one structure from a file (the first frame, or the frame given by `frame_idx`), and names the molecule after the file. `align=True` superposes them, and `remap=True` finds the atom order that gives the lowest RMSD within the symmetry of the bond graph.
+# The most common use: read two conformers of a molecule and compare them with `conformsd`. `Molecule.from_file` reads one structure from a file (the first frame, or the frame given by `frame_idx`), and names the molecule after the file. `align=True` superposes them, and `remap=True` finds the atom order that gives the lowest RMSD within the symmetry of the bond graph.
 
 # %%
 # Example 1 - RMSD between two conformers
@@ -38,13 +38,13 @@ mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
 print(mol0)
 print(mol1)
 
-result = mol0.confo_rmsd(mol1, align=True, remap=True)
+result = mol0.conformsd(mol1, align=True, remap=True)
 print(f'RMSD = {result.rmsd:.4f} Å')
 
 # %% [markdown]
 # ## 2. RMSD of two atom clusters
 #
-# For metal clusters, nanoparticles and other systems where bonds are absent or irrelevant, `ato_rmsd` matches atoms by element and position only.
+# For metal clusters, nanoparticles and other systems where bonds are absent or irrelevant, `atormsd` matches atoms by element and position only.
 
 # %%
 # Example 2 - RMSD between two atom clusters
@@ -52,7 +52,7 @@ print(f'RMSD = {result.rmsd:.4f} Å')
 mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
-result = mol0.ato_rmsd(mol1, align=True, remap=True)
+result = mol0.atormsd(mol1, align=True, remap=True)
 print(f'RMSD = {result.rmsd:.4f} Å')
 
 # %% [markdown]
@@ -72,7 +72,7 @@ mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
 for align in (False, True):
     for remap in (False, True):
         try:
-            result = mol0.confo_rmsd(mol1, align=align, remap=remap)
+            result = mol0.conformsd(mol1, align=align, remap=remap)
             print(f'align={align!s:5}  remap={remap!s:5}  RMSD = {result.rmsd:.4f}')
         except ValueError as error:   # without remap, the atom orders must agree
             print(f'align={align!s:5}  remap={remap!s:5}  ValueError: {error}')
@@ -87,7 +87,7 @@ for align in (False, True):
 
 mol0 = Molecule.from_file('conformers/CID168301727_1.sdf')
 mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
-result = mol0.confo_rmsd(mol1, align=True, remap=True)
+result = mol0.conformsd(mol1, align=True, remap=True)
 
 print(result)
 print('Mapping:', result.mapping)
@@ -114,7 +114,7 @@ conformers = read_frames('conformers/CID168301727_all.sdf')   # read all frames
 
 for mol0 in conformers:
     for mol1 in conformers:
-        result = mol0.confo_rmsd(mol1, remap=True, align=True)
+        result = mol0.conformsd(mol1, remap=True, align=True)
         print(f'{result.rmsd:.4f}', end=2*' ')
     print()
 
@@ -132,7 +132,7 @@ n = len(conformers)
 matrix = np.zeros((n, n))
 for i in range(n):
     for j in range(i + 1, n):
-        rmsd = conformers[i].confo_rmsd(conformers[j], align=True, remap=True).rmsd
+        rmsd = conformers[i].conformsd(conformers[j], align=True, remap=True).rmsd
         matrix[i, j] = matrix[j, i] = rmsd
 
 np.set_printoptions(precision=3, suppress=True)
@@ -159,7 +159,7 @@ mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
 
 for heavy_only in (False, True):
     for mass_weight in (False, True):
-        result = mol0.confo_rmsd(mol1, align=True, remap=True,
+        result = mol0.conformsd(mol1, align=True, remap=True,
                                  heavy_only=heavy_only, mass_weight=mass_weight)
         print(f'heavy_only={heavy_only!s:5}  mass_weight={mass_weight!s:5}  RMSD = {result.rmsd:.4f}')
 
@@ -175,7 +175,7 @@ mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
 # Ask for the top 5 lowest RMSD mappings
-results = mol0.ato_rmsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_records=5)
+results = mol0.atormsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_records=5)
 
 for i, result in enumerate(results, start=1):
     print(f'Mapping {i} RMSD = {result.rmsd:.4f}')
@@ -186,7 +186,7 @@ best = results[0]
 # %% [markdown]
 # ## 9. Molecules built in memory
 #
-# `Molecule.from_symbols` (or `Molecule.from_numbers`) builds a molecule from element symbols and coordinates in Å. Without `bond_data` it has no bonds, so `confo_rmsd` needs `rebond=True` to perceive them from the geometry: two atoms are bonded when closer than the sum of their covalent radii plus `bond_tol` (default `BOND_TOL_DEFAULT`).
+# `Molecule.from_symbols` (or `Molecule.from_numbers`) builds a molecule from element symbols and coordinates in Å. Without `bond_data` it has no bonds, so `conformsd` needs `rebond=True` to perceive them from the geometry: two atoms are bonded when closer than the sum of their covalent radii plus `bond_tol` (default `BOND_TOL_DEFAULT`).
 #
 # Below, a copy of ethanol with its atoms shuffled, rotated and translated is compared with the original: the RMSD is zero and `mapping` undoes the shuffle.
 
@@ -218,22 +218,22 @@ shuffled = Molecule.from_symbols([symbols[i] for i in perm],
                                  name='ethanol_shuffled')
 
 print('Default bond tolerance:', BOND_TOL_DEFAULT, 'Å')
-result = ethanol.confo_rmsd(shuffled, align=True, remap=True, rebond=True)
+result = ethanol.conformsd(shuffled, align=True, remap=True, rebond=True)
 print(f'RMSD = {result.rmsd:.2e}')
 print('Permutation recovered:', np.array_equal(perm[result.mapping], np.arange(len(ethanol))))
 
 # As clusters (no bonds needed) the answer is the same
-result = ethanol.ato_rmsd(shuffled, align=True, remap=True)
-print(f'ato_rmsd RMSD = {result.rmsd:.2e}')
+result = ethanol.atormsd(shuffled, align=True, remap=True)
+print(f'atormsd RMSD = {result.rmsd:.2e}')
 
 # %% [markdown]
-# Errors reported by the library raise `ValueError`. Without bonds every atom is a fragment of its own, which `confo_rmsd` rejects (see example 14):
+# Errors reported by the library raise `ValueError`. Without bonds every atom is a fragment of its own, which `conformsd` rejects (see example 14):
 
 # %%
-# Example 9b - confo_rmsd needs bonds
+# Example 9b - conformsd needs bonds
 
 try:
-    ethanol.confo_rmsd(shuffled, align=True, remap=True)
+    ethanol.conformsd(shuffled, align=True, remap=True)
 except ValueError as error:
     print('ValueError:', error)
 
@@ -252,9 +252,9 @@ mirror_image = Molecule(atom_data=mol1.atom_data, coords=mol1.coords * [-1, 1, 1
                         bond_data=mol1.bond_data, symbols=mol1.symbols,
                         name=mol1.name + '_mirror')
 
-plain = mol0.confo_rmsd(mol1, align=True, remap=True)
-reflected = mol0.confo_rmsd(mirror_image, align=True, remap=True)
-reflected_back = mol0.confo_rmsd(mirror_image, align=True, remap=True, mirror=True)
+plain = mol0.conformsd(mol1, align=True, remap=True)
+reflected = mol0.conformsd(mirror_image, align=True, remap=True)
+reflected_back = mol0.conformsd(mirror_image, align=True, remap=True, mirror=True)
 
 print(f'mol1                              RMSD = {plain.rmsd:.4f}')
 print(f'mirror image (equal if achiral)   RMSD = {reflected.rmsd:.4f}')
@@ -273,11 +273,11 @@ ethoxide = Molecule.from_symbols(symbols[:3] + symbols[4:], np.delete(coords, 3,
                                  name='ethoxide')
 
 try:
-    ethanol.confo_rmsd(ethoxide, align=True, remap=True, rebond=True)
+    ethanol.conformsd(ethoxide, align=True, remap=True, rebond=True)
 except ValueError as error:
     print('ValueError:', error)
 
-result = ethanol.confo_rmsd(ethoxide, align=True, remap=True, rebond=True, heavy_only=True)
+result = ethanol.conformsd(ethoxide, align=True, remap=True, rebond=True, heavy_only=True)
 print(f'Heavy-atom RMSD = {result.rmsd:.2e}')
 print('Mapping:', result.mapping, f'(index {len(ethoxide)} is a padding atom)')
 
@@ -301,7 +301,7 @@ for label in ('1', '2', 'ar', '3/2', ''):
     print(f'{label!r:6} -> {code:5} -> {bond_type_label(code)!r}')
 
 print('Bond types in', mol0.name, ':', sorted({bond_type_label(t) for t in mol0.bond_data[:, 2]}))
-result = mol0.confo_rmsd(mol1, align=True, remap=True, use_bond_type=True)
+result = mol0.conformsd(mol1, align=True, remap=True, use_bond_type=True)
 print(f'RMSD with bond types = {result.rmsd:.4f}')
 
 # %%
@@ -318,9 +318,9 @@ hcho = Molecule.from_symbols(hcho_symbols, hcho_coords,
 relabelled = Molecule.from_symbols(hcho_symbols, hcho_coords,
                                    bond_data=[[1, 2, single], [1, 3, single], [1, 4, single]])
 
-print('Connectivity only: RMSD =', hcho.confo_rmsd(relabelled, align=True, remap=True).rmsd)
+print('Connectivity only: RMSD =', hcho.conformsd(relabelled, align=True, remap=True).rmsd)
 try:
-    hcho.confo_rmsd(relabelled, align=True, remap=True, use_bond_type=True)
+    hcho.conformsd(relabelled, align=True, remap=True, use_bond_type=True)
 except ValueError as error:
     print('With bond types: ValueError:', error)
 
@@ -338,7 +338,7 @@ b = Molecule.from_symbols(['Ar'] * 4, rectangle, labels=[1, 2, 2, 1], name='colu
 print('atom_data of a (atomic number, label):', a.atom_data.tolist())
 
 for use_atom_label in (False, True):
-    result = a.ato_rmsd(b, align=True, remap=True, use_atom_label=use_atom_label)
+    result = a.atormsd(b, align=True, remap=True, use_atom_label=use_atom_label)
     print(f'use_atom_label={use_atom_label!s:5}  RMSD = {result.rmsd:.4f}  mapping = {result.mapping}')
 
 # %% [markdown]
@@ -355,11 +355,11 @@ swapped = Molecule.from_symbols(symbols * 2, np.vstack([coords + shift, coords])
                                 name='dimer_swapped')
 
 try:
-    dimer.confo_rmsd(swapped, align=True, remap=True, rebond=True)
+    dimer.conformsd(swapped, align=True, remap=True, rebond=True)
 except ValueError as error:
     print('ValueError:', error)
 
-result = dimer.confo_rmsd(swapped, align=True, remap=True, rebond=True, max_frags=2)
+result = dimer.conformsd(swapped, align=True, remap=True, rebond=True, max_frags=2)
 print(f'RMSD = {result.rmsd:.2e}')
 print('Mapping:', result.mapping)   # the first molecule of dimer is the second of swapped
 
@@ -375,7 +375,7 @@ mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
 for settings in ({}, {'min_freq': 3}, {'max_trials': 20}, {'random': True}):
-    result = mol0.ato_rmsd(mol1, align=True, remap=True, **settings)
+    result = mol0.atormsd(mol1, align=True, remap=True, **settings)
     print(f'{str(settings):20} RMSD = {result.rmsd:.4f}')
 
 # %% [markdown]
@@ -386,12 +386,12 @@ for settings in ({}, {'min_freq': 3}, {'max_trials': 20}, {'random': True}):
 
 mol0 = Molecule.from_file('conformers/CID168301727_1.sdf')
 mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
-result = mol0.confo_rmsd(mol1, align=True, remap=True, print_stats=True, print_assignment_tree=True)
+result = mol0.conformsd(mol1, align=True, remap=True, print_stats=True, print_assignment_tree=True)
 
 # %% [markdown]
 # ## 16. Pruning the conformer search
 #
-# With `align=True, remap=True` the stochastic search solves the assignment of each random orientation over the whole assignment tree. `prune=True` adds branch and bound, which skips the subtrees that cannot beat the best assignment found so far: the results are the same, and it can be faster for large molecules. Unlike `prune` of `ato_rmsd`, it takes no tolerance.
+# With `align=True, remap=True` the stochastic search solves the assignment of each random orientation over the whole assignment tree. `prune=True` adds branch and bound, which skips the subtrees that cannot beat the best assignment found so far: the results are the same, and it can be faster for large molecules. Unlike `prune` of `atormsd`, it takes no tolerance.
 
 # %%
 # Example 16 - Pruning the assignment search
@@ -403,7 +403,7 @@ mol1 = Molecule.from_file('conformers/CID168301727_2.sdf')
 
 for prune in (False, True):
     start = time.perf_counter()
-    result = mol0.confo_rmsd(mol1, align=True, remap=True, prune=prune)
+    result = mol0.conformsd(mol1, align=True, remap=True, prune=prune)
     print(f'prune={prune!s:5}  RMSD = {result.rmsd:.4f}  ({time.perf_counter() - start:.3f} s)')
 
 # %% [markdown]
@@ -454,8 +454,8 @@ syn = np.array([
 mol0 = Molecule.from_symbols(butane_symbols, anti, name='butane_anti')
 mol1 = Molecule.from_symbols(butane_symbols, syn, name='butane_syn')
 
-plain = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True)
-kept = mol0.confo_rmsd(mol1, align=True, remap=True, rebond=True, keep_stereo=True)
+plain = mol0.conformsd(mol1, align=True, remap=True, rebond=True)
+kept = mol0.conformsd(mol1, align=True, remap=True, rebond=True, keep_stereo=True)
 print(f'Lowest RMSD:                  {plain.rmsd:.4f} Å')
 print(f'Lowest RMSD with keep_stereo: {kept.rmsd:.4f} Å')
 
@@ -467,5 +467,3 @@ for j in np.flatnonzero(plain.mapping != kept.mapping):
 # The lines that change partner are hydrogens of a methyl group and of the CH₂ group bonded to it: in the lowest-RMSD mapping both groups are paired in orders that invert their carbons. (Several mappings related by the symmetry of butane give practically the same RMSD, so which methyl group it is may vary.) With `keep_stereo=True` the methyl group is only rotated, which a torsion can do, and `kept.apply_to(mol1)` can be interpolated with `mol0` without flattening any carbon.
 #
 # The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. With `heavy_only=True` the hydrogens paired after the search are kept consistent too.
-#
-# The stereo search has no branch-and-bound version, so `keep_stereo=True` cannot be combined with `prune=True`:

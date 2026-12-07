@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /**
- * Error codes returned by the *_rmsd procedures
+ * Error codes returned by the molalignlib_* functions
  * through their error_code argument.
  *
  * Hand-maintained mirror of the Fortran error_codes module
@@ -120,12 +120,18 @@ enum molalignlib_error_code {
  * @param rmsd_list     [out] RMSD of each returned record, length max_records.
  *                            Only the first *n_record entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_records*n_padding, n_padding = max(n_atom1, n_atom2).
- *                            Record i (0-based) occupies
- *                            mapping_list[i*n_padding .. i*n_padding + n_padding - 1].
- *                            Same padding convention as confo_rmsd:
- *                            values >= n_atom2 are padding atoms of cluster 2.
- *                            Sizes can only differ when heavy_flag=true.
+ *                            max_records*n_padding, where
+ *                            n_padding = max(n_atom1, n_atom2). Record i (0-based)
+ *                            occupies mapping_list[i*n_padding .. i*n_padding + n_padding - 1]
+ *                            and is a permutation of 0..n_padding-1: entry j is
+ *                            the atom of cluster 2 placed on line j of
+ *                            cluster 1. The smaller cluster is padded with
+ *                            padding atoms appended after its real atoms, so
+ *                            values >= n_atom2 denote padding atoms of
+ *                            cluster 2, and entries j >= n_atom1 hold the
+ *                            extra atoms of cluster 2. The sizes can only
+ *                            differ when heavy_flag=true; otherwise
+ *                            n_padding == n_atom1.
  *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
  *                            length max_records*16. Record i occupies
@@ -148,7 +154,7 @@ enum molalignlib_error_code {
  *                            MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED (only when
  *                            remap_flag=true).
  */
-void ato_rmsd(
+void molalignlib_atormsd(
     int n_atom1, const int *atom_data1, const double *coords1,
     int n_atom2, const int *atom_data2, const double *coords2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
@@ -240,7 +246,8 @@ void ato_rmsd(
  *                      are skipped. The assignments are the same; only
  *                      the speed differs. Off in the command-line programs
  *                      unless -prune is given. Unrelated to the
- *                      prune_flag of ato_rmsd, which has a tolerance.
+ *                      tolerance-based prune_flag of
+ *                      molalignlib_atormsd.
  *                      Incompatible with keepstereo_flag.
  * @param printstats_flag   Print optimisation statistics to stdout
  * @param printassigntree_flag Print the assignment tree and its combination
@@ -313,7 +320,7 @@ void ato_rmsd(
  *                            MOLALIGNLIB_ERROR_NOT_CONFORMERS (only when
  *                            remap_flag=true).
  */
-void confo_rmsd(
+void molalignlib_conformsd(
     int n_atom1, const int *atom_data1, const double *coords1,
     int n_bond1, const int *bond_data1,
     int n_atom2, const int *atom_data2, const double *coords2,

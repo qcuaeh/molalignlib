@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Run Molecule.confo_rmsd over every pose pair listed in a reference CSV and
+Run Molecule.conformsd over every pose pair listed in a reference CSV and
 write the results to a CSV file with the same format (pose1,pose2,rmsd with
 six decimals) and the same row order as the reference.
 
@@ -88,7 +88,7 @@ def _compute(task):
     try:
         mol0 = _load(pose1)
         mol1 = _load(pose2)
-        result = mol0.confo_rmsd(mol1, **_CFG["options"])
+        result = mol0.conformsd(mol1, **_CFG["options"])
         rmsd, error = result.rmsd, None
     except Exception as exc:  # report and continue with the next pair
         rmsd, error = math.nan, "{}: {}".format(type(exc).__name__, exc)
@@ -101,7 +101,7 @@ def _compute(task):
 
 def parse_args():
     ap = argparse.ArgumentParser(
-        description="Test confo_rmsd on the pose pairs of a reference CSV.")
+        description="Test conformsd on the pose pairs of a reference CSV.")
     ap.add_argument("reference",
                     help="reference CSV giving the pairs and their order")
     ap.add_argument("-d", "--data-dir", default=".",
@@ -116,7 +116,7 @@ def parse_args():
                          "reference (default: 1e-4)")
     ap.add_argument("--limit", type=int, default=None,
                     help="only run the first N pairs (for quick tests)")
-    # confo_rmsd options
+    # conformsd options
     ap.add_argument("--heavy-only", action="store_true")
     ap.add_argument("--mass-weight", action="store_true")
     ap.add_argument("--mirror", action="store_true")
@@ -199,7 +199,7 @@ def main():
 
     wall = time.perf_counter() - t_start
     print("\nWrote {} rows to {}".format(n, args.output))
-    print("Wall time {:.1f} s, CPU time in confo_rmsd {:.1f} s, "
+    print("Wall time {:.1f} s, CPU time in conformsd {:.1f} s, "
           "slowest pair {:.2f} s".format(wall, sum(times), max(times)))
     print("Errors: {}".format(len(errors)))
 

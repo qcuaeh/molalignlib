@@ -14,13 +14,10 @@ macro(add_module_source out_var filename)
 endmacro()
 
 # ---------------------------------------------------------------------------
-# Collect sources: the kinds module first, then the rest of modules.txt,
-# then clibs.txt (one bare filename per line, same as modules.txt — just
-# the C-binding sources such as clib_atormsd.f90 and clib_conformsd.f90).
-# Blank lines and comments are stripped from both files as they're read.
-#
-# clibs.txt only keeps the C-binding sources listed separately from the
-# core modules for clarity; both are compiled into the same library.
+# Collect sources: the kinds module first, then the rest of modules.txt
+# (one bare filename per line; blank lines and comments are stripped as
+# they're read), then molalignlib.f90, the module of the C-binding
+# procedures, which uses the core modules.
 # ---------------------------------------------------------------------------
 set(LIB_SOURCES "")
 add_module_source(LIB_SOURCES ${KINDS_MODULE})
@@ -36,24 +33,14 @@ foreach(line ${_module_lines})
     endif()
 endforeach()
 
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/clibs.txt _clib_lines)
-foreach(line ${_clib_lines})
-    string(REGEX MATCH "^#" _comment "${line}")
-    if(NOT _comment)
-        string(STRIP "${line}" line)
-        if(line)
-            add_module_source(LIB_SOURCES ${line})
-        endif()
-    endif()
-endforeach()
+add_module_source(LIB_SOURCES molalignlib.f90)
 
 # ---------------------------------------------------------------------------
 # Target: molalignlib (libmolalignlib.a)
 #   Uses kinds_iso_c.f90 (for C bindings). Part of the default build.
-#   All module sources live here, including clib_atormsd.f90 and
-#   clib_conformsd.f90. The programs below and the Python extension (see
-#   bindings/python/CMakeLists.txt) all link against this one target, so
-#   nothing is compiled twice.
+#   All module sources live here, including molalignlib.f90. The programs
+#   below and the Python extension (see bindings/python/CMakeLists.txt) all
+#   link against this one target, so nothing is compiled twice.
 #
 #   Link it through the alias MolAlignLib::molalignlib: a name containing
 #   "::" must be a target, so a typo is a configure-time error instead of

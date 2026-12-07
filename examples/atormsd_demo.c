@@ -1,21 +1,21 @@
-/* ato_rmsd.c
+/* atormsd_demo.c
  *
- * Minimal demo of ato_rmsd: reads two XYZ files, passes their atoms and
- * coordinates to the library, and prints the results. It shows how to pack
- * the input arrays, size the output buffers, interpret the returned
+ * Minimal demo of molalignlib_atormsd: reads two XYZ files, passes their
+ * atoms and coordinates to the library, and prints the results. It shows
+ * how to pack the input arrays, size the output buffers, interpret the returned
  * permutations, and apply the returned transforms.
  *
  * Compile:
- *   gcc ato_rmsd.c -o ato_rmsd \
+ *   gcc atormsd_demo.c -o atormsd_demo \
  *       -I path/to/molalignlib.h/directory \
  *       -L path/to/libmolalignlib.a/directory \
  *       -lmolalignlib -lgfortran -lm
  *
  * Run:
- *   ./ato_rmsd file1.xyz file2.xyz [options]
+ *   ./atormsd_demo file1.xyz file2.xyz [options]
  *
  * Run it without arguments for the list of options. Each option sets the
- * ato_rmsd argument of the same name (see molalignlib.h).
+ * molalignlib_atormsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
  * permutation that maps cluster 2 onto cluster 1. With -coords, cluster 2,
@@ -63,7 +63,7 @@ static int atomic_number(const char *symbol)
 
 /* ---- XYZ files ---- */
 
-/* Read an XYZ file into the flat arrays ato_rmsd takes:
+/* Read an XYZ file into the flat arrays molalignlib_atormsd takes:
  *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2)
  *   coords:    [x0, y0, z0, x1, ...]                  (n_atom*3)
  * An atom name is an element symbol optionally followed by digits, the
@@ -144,7 +144,7 @@ static void print_usage(const char *prog)
 {
     fprintf(stderr,
         "Usage: %s file1.xyz file2.xyz [options]\n\n"
-        "Calculate the RMSD between two atom clusters with ato_rmsd.\n\n"
+        "Calculate the RMSD between two atom clusters with molalignlib_atormsd.\n\n"
         "Options:\n"
         "  -align         Align cluster 2 onto cluster 1\n"
         "  -remap         Find the atom permutation that minimises the RMSD\n"
@@ -176,7 +176,7 @@ static const char *error_message(int error_code)
 
 int main(int argc, char **argv)
 {
-    /* ato_rmsd arguments, with the defaults of the atormsd program */
+    /* molalignlib_atormsd arguments, with the defaults of the atormsd program */
     bool align = false, remap = false, heavy = false, massweight = false;
     bool mirror = false, useatomlabel = false, printstats = false, random = false;
     bool prune = false;
@@ -229,7 +229,7 @@ int main(int argc, char **argv)
 
     fflush(stdout);   /* -printstats output is written by the library */
 
-    ato_rmsd(
+    molalignlib_atormsd(
         n_atom1, atom_data1, coords1,
         n_atom2, atom_data2, coords2,
         align, remap, heavy, massweight,
