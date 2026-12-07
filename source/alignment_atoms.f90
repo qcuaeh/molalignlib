@@ -55,7 +55,7 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
    allocate (mapping1(size(atomtypes%itemdir1)))
    allocate (new_mapping(size(atomtypes%itemdir1)))
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    call reset_register( register)
    call random_initialize()
@@ -70,7 +70,7 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
 
       ! Optimal assignment at this orientation
       call assign_atoms_pruned( atomtypes, coords1, coords2r, prunes, mapping1, error_code)
-      if (error_code /= MOLALIGN_SUCCESS) return
+      if (error_code /= SUCCESS) return
       rotation = least_rotquat( mapping1, coords1, coords2r)
       call rotate_coords( coords2r, rotation)
       total_rotation = quatmul( total_rotation, rotation)
@@ -79,7 +79,7 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
       ! Alternate superposition and assignment until the assignment is stable
       do
          call assign_atoms_pruned( atomtypes, coords1, coords2r, prunes, new_mapping, error_code)
-         if (error_code /= MOLALIGN_SUCCESS) return
+         if (error_code /= SUCCESS) return
          if (all(new_mapping == mapping1)) exit
          mapping1 = new_mapping
          rotation = least_rotquat( mapping1, coords1, coords2r)

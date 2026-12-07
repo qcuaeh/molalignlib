@@ -22,7 +22,7 @@ subroutine build_atoms(n, atomdata, coords_in, atoms, error_code)
 !   coords_in = [x0, y0, z0, x1, y1, z1, ...]           (length n*3)
 ! Every elnum must be an element number in 1:n_elem (there is no dummy
 ! element: callers must leave dummy atoms out); otherwise error_code is
-! MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER and atoms is deallocated, so no
+! ERROR_INVALID_ATOMIC_NUMBER and atoms is deallocated, so no
 ! out-of-range value reaches the element tables.
    integer(IK), intent(in), value :: n
    integer(IK), dimension(n*2), intent(in) :: atomdata
@@ -31,7 +31,7 @@ subroutine build_atoms(n, atomdata, coords_in, atoms, error_code)
    integer(IK), intent(out) :: error_code
    integer(IK) :: i, abase, cbase, elnum
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    allocate(atoms(n))
    do i = 1, n
@@ -39,7 +39,7 @@ subroutine build_atoms(n, atomdata, coords_in, atoms, error_code)
       cbase = (i - 1)*3
       elnum = atomdata(abase + 1)
       if (elnum < 1 .or. elnum > n_elem) then
-         error_code = MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER
+         error_code = ERROR_INVALID_ATOMIC_NUMBER
          deallocate(atoms)
          return
       end if

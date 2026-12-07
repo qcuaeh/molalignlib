@@ -341,9 +341,9 @@ subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
 ! Check the bond types before adjacency_from_bonds. With usebondtype_flag
 ! the type of every bond between atoms of atomset must be a valid bond
 ! type (see is_valid_bondtype): error_code is
-! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE for a bond of undefined type
+! ERROR_UNDEFINED_BOND_TYPE for a bond of undefined type
 ! (UNDEFINED_BOND_TYPE), which cannot be compared, and
-! MOLALIGN_ERROR_INVALID_BOND_TYPE for any other invalid code.
+! ERROR_INVALID_BOND_TYPE for any other invalid code.
 ! Bonds with an end outside the set are never used, so their types are not
 ! checked. Without usebondtype_flag bond types are not used, so they are not
 ! validated: any value is accepted (see adjacency_from_bonds). bonds use full atom indices
@@ -356,7 +356,7 @@ subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
    logical(LK), dimension(:), allocatable :: in_set
    integer(IK) :: i, bondtype
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
    if (.not. usebondtype_flag) return
 
    allocate (in_set(n_atom))
@@ -367,11 +367,11 @@ subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
       if (.not. (in_set(bonds(i)%atomidx1) .and. in_set(bonds(i)%atomidx2))) cycle
       bondtype = bonds(i)%bondtype
       if (bondtype == UNDEFINED_BOND_TYPE) then
-         error_code = MOLALIGN_ERROR_UNDEFINED_BOND_TYPE
+         error_code = ERROR_UNDEFINED_BOND_TYPE
          return
       end if
       if (.not. is_valid_bondtype(bondtype)) then
-         error_code = MOLALIGN_ERROR_INVALID_BOND_TYPE
+         error_code = ERROR_INVALID_BOND_TYPE
          return
       end if
    end do
@@ -390,7 +390,7 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
 ! for equality of their codes, never interpreted (see bond_types). A bond
 ! of undefined type (UNDEFINED_BOND_TYPE) within the set
 ! cannot be compared, so with usebondtype_flag error_code is then
-! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE and adjcs is left unallocated.
+! ERROR_UNDEFINED_BOND_TYPE and adjcs is left unallocated.
    integer(IK), dimension(:), intent(in) :: atomset
    integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), intent(in) :: bonds
@@ -401,7 +401,7 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
    integer(IK), dimension(:,:), allocatable :: adjmat
    integer(IK) :: n_set, atomidx1, atomidx2, bondtype, i
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
    n_set = size(atomset)
 
    ! Map full indices to compact indices (0 = not in the set)
@@ -423,7 +423,7 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
       if (atomidx1 == 0 .or. atomidx2 == 0) cycle
       if (usebondtype_flag) then
          if (bondtype == UNDEFINED_BOND_TYPE) then
-            error_code = MOLALIGN_ERROR_UNDEFINED_BOND_TYPE
+            error_code = ERROR_UNDEFINED_BOND_TYPE
             return
          end if
          if (.not. is_valid_bondtype(bondtype)) then

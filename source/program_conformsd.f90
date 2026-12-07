@@ -72,7 +72,7 @@ prune_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
-max_records = 1
+max_records = MAX_RECORDS_DEFAULT
 min_freq = CONFO_FREQ_DEFAULT
 max_trials = MAX_TRIALS_DEFAULT
 max_frags = MAX_FRAGS_DEFAULT
@@ -291,7 +291,8 @@ subroutine print_usage()
          // str(MAX_TRIALS_DEFAULT) // ')')
    call print_option('-maxfrags N', 'Maximum number of molecular fragments per molecule (default: ' &
          // str(MAX_FRAGS_DEFAULT) // ')')
-   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: 1)')
+   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: ' &
+         // str(MAX_RECORDS_DEFAULT) // ')')
    call print_option('-coords FORMAT', 'Write the coordinates of molecule 2 to stdout in FORMAT (xyz, sdf or mol2)')
    call print_option('-printmapping', 'Print the 1-based atom permutation after each RMSD')
    call print_option('-printassigntree', 'Print the assignment tree and its combination counts (needs -remap)')

@@ -70,11 +70,11 @@ subroutine ato_rmsd(                                        &
 !   the nearest remaining atom of the same element, then with padding atoms.
 !
 ! c_error_code values:
-! See error_codes.f90 and molalign.h. This function can return MOLALIGN_SUCCESS,
-! MOLALIGN_ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_records
-! less than 1), MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER, MOLALIGN_ERROR_NOT_ISOMERS,
-! MOLALIGN_ERROR_ATOM_TYPE_MISMATCH (only when c_remap_flag is false) and
-! MOLALIGN_ERROR_ASSIGNMENT_FAILED (only when c_remap_flag is true;
+! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
+! ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_records
+! less than 1), ERROR_INVALID_ATOMIC_NUMBER, ERROR_NOT_ISOMERS,
+! ERROR_ATOM_TYPE_MISMATCH (only when c_remap_flag is false) and
+! ERROR_ASSIGNMENT_FAILED (only when c_remap_flag is true;
 ! passed through from assign_atoms_pruned).
 
    ! Molecule 1
@@ -117,12 +117,12 @@ subroutine ato_rmsd(                                        &
    integer(IK) :: max_records
    integer(IK) :: i
 
-   c_error_code = MOLALIGN_SUCCESS
+   c_error_code = SUCCESS
    c_n_record = 0
 
    ! Validate the count parameters before touching any output array
    if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_records < 1) then
-      c_error_code = MOLALIGN_ERROR_INVALID_BOUND
+      c_error_code = ERROR_INVALID_BOUND
       return
    end if
 
@@ -153,20 +153,20 @@ subroutine ato_rmsd(                                        &
    end if
 
    ! Build atom_t arrays from packed C arrays
-   ! (returns MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER for out-of-range elnums)
+   ! (returns ERROR_INVALID_ATOMIC_NUMBER for out-of-range elnums)
    call build_atoms(c_n_atom1, c_atom_data1, c_coords1, atoms1, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
    call build_atoms(c_n_atom2, c_atom_data2, c_coords2, atoms2, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
 
    ! Pad the smaller cluster, select the included atoms and collect their
-   ! atom types (returns MOLALIGN_ERROR_NOT_ISOMERS). From here on the
+   ! atom types (returns ERROR_NOT_ISOMERS). From here on the
    ! comparison works on the included atoms only, in the compact numbering
    ! of mapping1 (see pair_setup::molpair_t); complete_pair_mapping turns
    ! mapping1 into full_mapping1 over all (padded) atoms, which is what the
    ! caller receives.
    call prepare_atom_pair(atoms1, atoms2, no_bonds, no_bonds, pair, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
 
    if (remap_flag) then
 
@@ -177,7 +177,7 @@ subroutine ato_rmsd(                                        &
          call allocate_register(register, max_records)
          call optimize_mapping_atoms(pair%atomtypes, prunes, &
                pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
-         if (c_error_code /= MOLALIGN_SUCCESS) return
+         if (c_error_code /= SUCCESS) return
 
          if (printstats_flag) call print_records(register)
 
@@ -198,7 +198,7 @@ subroutine ato_rmsd(                                        &
          allocate (mapping1(size(pair%atomset1)))
          call assign_atoms_pruned(pair%atomtypes, pair%wcoords1, pair%wcoords2, prunes, &
                mapping1, c_error_code)
-         if (c_error_code /= MOLALIGN_SUCCESS) return
+         if (c_error_code /= SUCCESS) return
 
          ! Unaligned: molecule 2 is only transformed (mirrored or not)
          call superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
@@ -212,9 +212,9 @@ subroutine ato_rmsd(                                        &
 
    else
 
-      ! Abort if atoms do not match (returns MOLALIGN_ERROR_ATOM_TYPE_MISMATCH)
+      ! Abort if atoms do not match (returns ERROR_ATOM_TYPE_MISMATCH)
       call check_atom_order(pair, c_error_code)
-      if (c_error_code /= MOLALIGN_SUCCESS) return
+      if (c_error_code /= SUCCESS) return
 
       ! Maintain input atom order, both among the included atoms and in the
       ! full (padded) permutation

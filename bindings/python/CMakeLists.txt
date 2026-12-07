@@ -25,7 +25,7 @@ file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 # to the wheel's platlib directory, so DESTINATION . is site-packages).
 #   EXT_NAME must match the .pyx file name, since Cython derives the
 #   module name (and PyInit_<name>) from it. The extension links against
-#   the molalign static library built in source/CMakeLists.txt.
+#   the molalignlib static library built in source/CMakeLists.txt.
 # ---------------------------------------------------------------------------
 macro(add_cython_extension EXT_NAME PYX_FILE)
     set(_pyx ${CMAKE_CURRENT_SOURCE_DIR}/${PYX_FILE})
@@ -44,17 +44,7 @@ macro(add_cython_extension EXT_NAME PYX_FILE)
     )
 
     add_library(${EXT_NAME}_ext MODULE ${_c})
-    target_link_libraries(${EXT_NAME}_ext PRIVATE MolAlignLib::molalign)
-
-    # The top-level CMakeLists adds -fvisibility=hidden to CMAKE_C_FLAGS.
-    # On Python < 3.9, PyMODINIT_FUNC has no visibility attribute, so that
-    # flag hides PyInit_<name> and the module can't be imported. Target
-    # options come after CMAKE_C_FLAGS on the command line, so this wins.
-    # All other Cython-generated functions are static, so nothing else
-    # gets exported.
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${EXT_NAME}_ext PRIVATE -fvisibility=default)
-    endif()
+    target_link_libraries(${EXT_NAME}_ext PRIVATE MolAlignLib::molalignlib)
 
     # Set the output name to include the correct Python ABI suffix so that
     # Python's import system finds the freshly built .so and not any stale

@@ -33,7 +33,7 @@ Both methods are available as command-line programs, as C functions in a static 
 > |--|-----|-----|
 > | Methods | Near-congruence algorithm for rigid molecules and clusters (2023) | The 2023 algorithm (`atormsd`) plus HNA partitioning for conformers (2026, `conformsd`) |
 > | Programs | `molalign` | `atormsd` and `conformsd`, with new options |
-> | C API | None | `ato_rmsd` and `confo_rmsd` (`molalign.h`) |
+> | C API | None | `ato_rmsd` and `confo_rmsd` (`molalignlib.h`) |
 > | Python API | `assign_atoms` on ASE `Atoms` objects | `Molecule` class with `ato_rmsd` and `confo_rmsd` methods, files read with chemfiles |
 > | Build | `build.sh` | CMake (programs and C library) or conda/pip (Python) |
 
@@ -101,7 +101,7 @@ cmake -B build
 make -C build
 ```
 
-This creates the programs `atormsd` and `conformsd` and the static library `libmolalign.a` in `build/source`.
+This creates the programs `atormsd` and `conformsd` and the static library `libmolalignlib.a` in `build/source`.
 
 
 Command-line Programs
@@ -225,17 +225,17 @@ The file readers translate each format's bond types into labels (see `source/fil
 C Bindings
 ----------
 
-Include `molalign.h` (in `bindings/c`) and link against `libmolalign.a`, before the Fortran runtime. The header documents every parameter, the `MOLALIGN_SUCCESS` and `MOLALIGN_ERROR_*` error codes, and the bond type codes.
+Include `molalignlib.h` (in `bindings/c`) and link against `libmolalignlib.a`, before the Fortran runtime. The header documents every parameter, the `MOLALIGNLIB_SUCCESS` and `MOLALIGNLIB_ERROR_*` error codes, and the bond type codes.
 
 ```bash
-gcc program.c -I bindings/c -L build/source -lmolalign -lgfortran -lm
+gcc program.c -I bindings/c -L build/source -lmolalignlib -lgfortran -lm
 ```
 
 If the library was built with Intel Fortran, link with `ifx`:
 
 ```bash
 gcc -c program.c -I bindings/c
-ifx -nofor-main program.o -o program -L build/source -lmolalign
+ifx -nofor-main program.o -o program -L build/source -lmolalignlib
 ```
 
 ### Inputs and outputs
@@ -266,7 +266,7 @@ The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` 
 
 ```c
 #include <stdio.h>
-#include "molalign.h"
+#include "molalignlib.h"
 
 int main(void)
 {
@@ -298,7 +298,7 @@ int main(void)
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
-    if (error_code != MOLALIGN_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
+    if (error_code != MOLALIGNLIB_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
     for (int i = 0; i < n_record; i++)
         printf("Solution %d: RMSD = %.6f Å\n", i, rmsd_list[i]);
     return 0;
@@ -323,11 +323,11 @@ void confo_rmsd(
     double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalign.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass `MOLALIGN_BOND_TOL_DEFAULT` (0.4) for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `keepstereo_flag` and `prune_flag` cannot both be true (`MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS`); `prune_flag` is unrelated to the `prune_flag` of `ato_rmsd`, which takes a tolerance.
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalignlib.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass 0.4 for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `keepstereo_flag` and `prune_flag` cannot both be true (`MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS`); `prune_flag` is unrelated to the `prune_flag` of `ato_rmsd`, which takes a tolerance.
 
 ```c
 #include <stdio.h>
-#include "molalign.h"
+#include "molalignlib.h"
 
 int main(void)
 {
@@ -362,7 +362,7 @@ int main(void)
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
-    if (error_code != MOLALIGN_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
+    if (error_code != MOLALIGNLIB_SUCCESS) { fprintf(stderr, "Error %d\n", error_code); return 1; }
     printf("RMSD = %.6f Å\n", rmsd_list[0]);
     return 0;
 }

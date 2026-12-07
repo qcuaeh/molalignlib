@@ -1,5 +1,5 @@
-#ifndef MOLALIGN_C_BINDING_H
-#define MOLALIGN_C_BINDING_H
+#ifndef MOLALIGNLIB_H
+#define MOLALIGNLIB_H
 
 #include <stdbool.h>
 
@@ -14,44 +14,33 @@ extern "C" {
  * Hand-maintained mirror of the Fortran error_codes module
  * (error_codes.f90): keep the values of both in sync.
  */
-enum molalign_error_code {
+enum molalignlib_error_code {
     /* No error. */
-    MOLALIGN_SUCCESS                        = 0,
+    MOLALIGNLIB_SUCCESS                        = 0,
     /* Different atom counts or compositions. */
-    MOLALIGN_ERROR_NOT_ISOMERS              = 1,
+    MOLALIGNLIB_ERROR_NOT_ISOMERS              = 1,
     /* Atom types differ in input order. */
-    MOLALIGN_ERROR_ATOM_TYPE_MISMATCH       = 2,
+    MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH       = 2,
     /* More molecular fragments than max_frags. */
-    MOLALIGN_ERROR_TOO_MANY_FRAGMENTS       = 3,
+    MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS       = 3,
     /* Bonds differ in input order. */
-    MOLALIGN_ERROR_BOND_MISMATCH            = 4,
+    MOLALIGNLIB_ERROR_BOND_MISMATCH            = 4,
     /* Same composition but non-isomorphic bond graphs. */
-    MOLALIGN_ERROR_NOT_CONFORMERS           = 5,
+    MOLALIGNLIB_ERROR_NOT_CONFORMERS           = 5,
     /* No valid assignment under the pruning constraints. */
-    MOLALIGN_ERROR_ASSIGNMENT_FAILED = 6,
+    MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED = 6,
     /* Atomic number outside the element tables. */
-    MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER    = 7,
+    MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER    = 7,
     /* Count parameter less than 1. */
-    MOLALIGN_ERROR_INVALID_BOUND            = 8,
+    MOLALIGNLIB_ERROR_INVALID_BOUND            = 8,
     /* Bond type code that is not the code of any bond type label. */
-    MOLALIGN_ERROR_INVALID_BOND_TYPE        = 9,
+    MOLALIGNLIB_ERROR_INVALID_BOND_TYPE        = 9,
     /* Bond of undefined type (code 1446) while bond types are used. */
-    MOLALIGN_ERROR_UNDEFINED_BOND_TYPE      = 10,
+    MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE      = 10,
     /* Options that cannot be used together (keepstereo_flag with
      * prune_flag). */
-    MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS     = 11
+    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS     = 11
 };
-
-/**
- * Default bond detection tolerance (Angstrom) for rebond_flag=true: the
- * value the command-line programs use for -rebond unless -bondtol is
- * given. C has no default arguments, so pass it as bond_tol to get the
- * same bonds as the programs.
- *
- * Hand-maintained mirror of BOND_TOL_DEFAULT in parameters.f90: keep the
- * values of both in sync.
- */
-#define MOLALIGN_BOND_TOL_DEFAULT 0.4
 
 /**
  * Bond types.
@@ -75,7 +64,7 @@ enum molalign_error_code {
  * Code 1446 is not the code of any label: it marks a bond of undefined
  * type, such as a bond perceived from geometry. It is the only code that
  * is not compared literally: an undefined type cannot be compared, so with
- * usebondtype_flag=true it gives MOLALIGN_ERROR_UNDEFINED_BOND_TYPE.
+ * usebondtype_flag=true it gives MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE.
  */
 
 /**
@@ -148,15 +137,15 @@ enum molalign_error_code {
  *                            reflection when mirror_flag=true, and t = 0.
  *                            Caller allocates >= max_records*16.
  * @param n_record   [out] Actual number of records written (<= max_records)
- * @param error_code    [out] A value from enum molalign_error_code
- *                            (above): MOLALIGN_SUCCESS,
- *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
+ * @param error_code    [out] A value from enum molalignlib_error_code
+ *                            (above): MOLALIGNLIB_SUCCESS,
+ *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
  *                            max_trials or max_records less than 1),
- *                            MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
- *                            MOLALIGN_ERROR_NOT_ISOMERS,
- *                            MOLALIGN_ERROR_ATOM_TYPE_MISMATCH (only when
+ *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
+ *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
+ *                            MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH (only when
  *                            remap_flag=false), or
- *                            MOLALIGN_ERROR_ASSIGNMENT_FAILED (only when
+ *                            MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED (only when
  *                            remap_flag=true).
  */
 void ato_rmsd(
@@ -216,20 +205,19 @@ void ato_rmsd(
  * @param rebond_flag   Derive connectivity from geometry, not bond table
  * @param bond_tol      Bond detection tolerance (Angstrom): atoms are bonded
  *                      when closer than the sum of their covalent radii plus
- *                      bond_tol. Pass MOLALIGN_BOND_TOL_DEFAULT for the
- *                      default of the command-line programs. Only used when
- *                      rebond_flag=true.
+ *                      bond_tol. The command-line programs use 0.4 unless
+ *                      -bondtol is given. Only used when rebond_flag=true.
  * @param usebondtype_flag Use bond types to guide atom matching: bonds of
  *                      different type are distinguished in the HNA
  *                      partition. Labels are compared literally, never
  *                      interpreted, so both molecules must give the same
  *                      bond the same label. Bonds with different labels
  *                      do not match, which yields
- *                      MOLALIGN_ERROR_NOT_CONFORMERS, or
- *                      MOLALIGN_ERROR_BOND_MISMATCH when remap_flag=false.
+ *                      MOLALIGNLIB_ERROR_NOT_CONFORMERS, or
+ *                      MOLALIGNLIB_ERROR_BOND_MISMATCH when remap_flag=false.
  *                      Every compared bond must have a valid code
- *                      (otherwise MOLALIGN_ERROR_INVALID_BOND_TYPE, or
- *                      MOLALIGN_ERROR_UNDEFINED_BOND_TYPE for a bond of
+ *                      (otherwise MOLALIGNLIB_ERROR_INVALID_BOND_TYPE, or
+ *                      MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE for a bond of
  *                      undefined type).
  *                      Ignored when rebond_flag=true.
  * @param keepstereo_flag Keep the handedness of the sp3 centers, as needed
@@ -272,7 +260,7 @@ void ato_rmsd(
  *                      i.e. after heavy_flag exclusions) allowed in each
  *                      molecule (>=1; 1 is the usual choice). An atom
  *                      without bonds is a fragment of its own. Exceeding it
- *                      yields MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
+ *                      yields MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS.
  *
  * @param max_records     Maximum number of ranked candidate solutions to
  *                       return (>=1). Multiple records are only ever
@@ -306,23 +294,23 @@ void ato_rmsd(
  *                            reflection when mirror_flag=true, and t = 0.
  *                            Caller allocates >= max_records*16.
  * @param n_record   [out] Actual number of records written (<= max_records)
- * @param error_code    [out] A value from enum molalign_error_code
- *                            (above): MOLALIGN_SUCCESS,
- *                            MOLALIGN_ERROR_INVALID_BOUND (min_freq,
+ * @param error_code    [out] A value from enum molalignlib_error_code
+ *                            (above): MOLALIGNLIB_SUCCESS,
+ *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
  *                            max_trials, max_frags or max_records less
  *                            than 1),
- *                            MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+ *                            MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
  *                            (keepstereo_flag with prune_flag),
- *                            MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
- *                            MOLALIGN_ERROR_NOT_ISOMERS,
- *                            MOLALIGN_ERROR_INVALID_BOND_TYPE or
- *                            MOLALIGN_ERROR_UNDEFINED_BOND_TYPE (both only
+ *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
+ *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
+ *                            MOLALIGNLIB_ERROR_INVALID_BOND_TYPE or
+ *                            MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE (both only
  *                            when usebondtype_flag=true),
- *                            MOLALIGN_ERROR_TOO_MANY_FRAGMENTS,
- *                            MOLALIGN_ERROR_ATOM_TYPE_MISMATCH or
- *                            MOLALIGN_ERROR_BOND_MISMATCH (both only when
+ *                            MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS,
+ *                            MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH or
+ *                            MOLALIGNLIB_ERROR_BOND_MISMATCH (both only when
  *                            remap_flag=false), or
- *                            MOLALIGN_ERROR_NOT_CONFORMERS (only when
+ *                            MOLALIGNLIB_ERROR_NOT_CONFORMERS (only when
  *                            remap_flag=true).
  */
 void confo_rmsd(
@@ -343,4 +331,4 @@ void confo_rmsd(
 }
 #endif
 
-#endif /* MOLALIGN_C_BINDING_H */
+#endif /* MOLALIGNLIB_H */

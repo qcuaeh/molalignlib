@@ -107,16 +107,16 @@ subroutine confo_rmsd(                                              &
 !   then by distance, then with padding atoms.
 !
 ! c_error_code values:
-! See error_codes.f90 and molalign.h. This function can return MOLALIGN_SUCCESS,
-! MOLALIGN_ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
-! or c_max_records less than 1), MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
-! (c_keepstereo_flag with c_prune_flag), MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER,
-! MOLALIGN_ERROR_NOT_ISOMERS, MOLALIGN_ERROR_INVALID_BOND_TYPE (a code
-! outside 1..MAX_BOND_TYPE) and MOLALIGN_ERROR_UNDEFINED_BOND_TYPE (a
+! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
+! ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
+! or c_max_records less than 1), ERROR_INCOMPATIBLE_OPTIONS
+! (c_keepstereo_flag with c_prune_flag), ERROR_INVALID_ATOMIC_NUMBER,
+! ERROR_NOT_ISOMERS, ERROR_INVALID_BOND_TYPE (a code
+! outside 1..MAX_BOND_TYPE) and ERROR_UNDEFINED_BOND_TYPE (a
 ! bond of undefined type, UNDEFINED_BOND_TYPE) (both only with
-! c_usebondtype_flag), MOLALIGN_ERROR_TOO_MANY_FRAGMENTS,
-! MOLALIGN_ERROR_ATOM_TYPE_MISMATCH and MOLALIGN_ERROR_BOND_MISMATCH (both
-! only when c_remap_flag is false), and MOLALIGN_ERROR_NOT_CONFORMERS
+! c_usebondtype_flag), ERROR_TOO_MANY_FRAGMENTS,
+! ERROR_ATOM_TYPE_MISMATCH and ERROR_BOND_MISMATCH (both
+! only when c_remap_flag is false), and ERROR_NOT_CONFORMERS
 ! (only when c_remap_flag is true; passed through from the conformer
 ! assignment routines).
 
@@ -163,18 +163,18 @@ subroutine confo_rmsd(                                              &
    integer(IK) :: max_records
    integer(IK) :: i
 
-   c_error_code = MOLALIGN_SUCCESS
+   c_error_code = SUCCESS
    c_n_record = 0
 
    ! Validate the count parameters before touching any output array
    if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_frags < 1 .or. c_max_records < 1) then
-      c_error_code = MOLALIGN_ERROR_INVALID_BOUND
+      c_error_code = ERROR_INVALID_BOUND
       return
    end if
 
    ! The stereo search has no branch-and-bound version
    if (c_keepstereo_flag .and. c_prune_flag) then
-      c_error_code = MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+      c_error_code = ERROR_INCOMPATIBLE_OPTIONS
       return
    end if
 
@@ -204,19 +204,19 @@ subroutine confo_rmsd(                                              &
    printassigntree_flag = c_printassigntree_flag
 
    ! Build atom_t and bond_t arrays from flat C arrays
-   ! (returns MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER for out-of-range elnums)
+   ! (returns ERROR_INVALID_ATOMIC_NUMBER for out-of-range elnums)
    call build_atoms(c_n_atom1, c_atom_data1, c_coords1, atoms1, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
    call build_atoms(c_n_atom2, c_atom_data2, c_coords2, atoms2, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
    call build_bonds(c_n_bond1, c_bond_data1, bonds1)
    call build_bonds(c_n_bond2, c_bond_data2, bonds2)
 
    ! Pad the smaller molecule, select the included atoms, collect their atom
    ! types and build their bond graphs (perceived from geometry with
-   ! rebond_flag). Returns MOLALIGN_ERROR_NOT_ISOMERS, then, with
-   ! usebondtype_flag, MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
-   ! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
+   ! rebond_flag). Returns ERROR_NOT_ISOMERS, then, with
+   ! usebondtype_flag, ERROR_UNDEFINED_BOND_TYPE or
+   ! ERROR_INVALID_BOND_TYPE, then ERROR_TOO_MANY_FRAGMENTS.
    ! From here on the comparison works on the included atoms only, in the
    ! compact numbering of mapping1 (see pair_setup::molpair_t);
    ! complete_pair_mapping turns mapping1 into full_mapping1 over all
@@ -224,7 +224,7 @@ subroutine confo_rmsd(                                              &
    ! With keepstereo_flag (and remap_flag) the pair also gets the stereo tags
    ! of both molecules.
    call prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, c_max_frags, pair, c_error_code)
-   if (c_error_code /= MOLALIGN_SUCCESS) return
+   if (c_error_code /= SUCCESS) return
 
    if (remap_flag) then
 
@@ -239,7 +239,7 @@ subroutine confo_rmsd(                                              &
             call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
                   pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
          end if
-         if (c_error_code /= MOLALIGN_SUCCESS) return
+         if (c_error_code /= SUCCESS) return
 
          if (printstats_flag) call print_records(register)
 
@@ -265,7 +265,7 @@ subroutine confo_rmsd(                                              &
             call assign_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
                   pair%wcoords1, pair%wcoords2, mapping1, c_error_code)
          end if
-         if (c_error_code /= MOLALIGN_SUCCESS) return
+         if (c_error_code /= SUCCESS) return
          call repair_pair_mapping(pair, mapping1)
 
          ! Unaligned: molecule 2 is only transformed (mirrored or not)
@@ -280,9 +280,9 @@ subroutine confo_rmsd(                                              &
 
    else
 
-      ! Abort if atoms do not match (returns MOLALIGN_ERROR_ATOM_TYPE_MISMATCH)
+      ! Abort if atoms do not match (returns ERROR_ATOM_TYPE_MISMATCH)
       call check_atom_order(pair, c_error_code)
-      if (c_error_code /= MOLALIGN_SUCCESS) return
+      if (c_error_code /= SUCCESS) return
 
       ! Maintain input atom order, both among the included atoms and in the
       ! full (padded) permutation. Identity is meaningful here: it is the
@@ -292,7 +292,7 @@ subroutine confo_rmsd(                                              &
 
       ! Abort if bonds do not match
       if (adjacencydiff(mapping1, pair%adjcs1, pair%adjcs2) > 0) then
-         c_error_code = MOLALIGN_ERROR_BOND_MISMATCH
+         c_error_code = ERROR_BOND_MISMATCH
          return
       end if
 

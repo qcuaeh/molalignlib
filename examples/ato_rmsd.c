@@ -7,15 +7,15 @@
  *
  * Compile:
  *   gcc ato_rmsd.c -o ato_rmsd \
- *       -I path/to/molalign.h/directory \
- *       -L path/to/libmolalign.a/directory \
- *       -lmolalign -lgfortran -lm
+ *       -I path/to/molalignlib.h/directory \
+ *       -L path/to/libmolalignlib.a/directory \
+ *       -lmolalignlib -lgfortran -lm
  *
  * Run:
  *   ./ato_rmsd file1.xyz file2.xyz [options]
  *
  * Run it without arguments for the list of options. Each option sets the
- * ato_rmsd argument of the same name (see molalign.h).
+ * ato_rmsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
  * permutation that maps cluster 2 onto cluster 1. With -coords, cluster 2,
@@ -27,7 +27,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdbool.h>
-#include "molalign.h"
+#include "molalignlib.h"
 
 /* ---- Elements ---- */
 
@@ -165,11 +165,11 @@ static void print_usage(const char *prog)
 static const char *error_message(int error_code)
 {
     switch (error_code) {
-    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials and -maxrecords must be at least 1";
-    case MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
-    case MOLALIGN_ERROR_NOT_ISOMERS:            return "The clusters have different atoms";
-    case MOLALIGN_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
-    case MOLALIGN_ERROR_ASSIGNMENT_FAILED:      return "Assignment failed (pruning tolerance might be too tight)";
+    case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials and -maxrecords must be at least 1";
+    case MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
+    case MOLALIGNLIB_ERROR_NOT_ISOMERS:            return "The clusters have different atoms";
+    case MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
+    case MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED:      return "Assignment failed (pruning tolerance might be too tight)";
     default:                                    return "Unexpected error";
     }
 }
@@ -209,7 +209,7 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
     if (n_path != 2) { fprintf(stderr, "Two XYZ files are required\n"); return 1; }
-    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
+    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGNLIB_ERROR_INVALID_BOUND)); return 1; }
 
     int n_atom1, n_atom2, *atom_data1, *atom_data2;
     double *coords1, *coords2;
@@ -240,7 +240,7 @@ int main(int argc, char **argv)
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
-    if (error_code != MOLALIGN_SUCCESS) {
+    if (error_code != MOLALIGNLIB_SUCCESS) {
         fprintf(stderr, "Error: %s\n", error_message(error_code));
         return 1;
     }

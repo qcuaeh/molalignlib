@@ -112,23 +112,23 @@ contains
 subroutine prepare_atom_pair(atoms1, atoms2, bonds1, bonds2, pair, error_code)
 ! Prepare two atom clusters (atormsd): no bond graphs are built. The bonds
 ! are kept as given, only to pair the excluded atoms
-! (complete_pair_mapping). Fails with MOLALIGN_ERROR_NOT_ISOMERS.
+! (complete_pair_mapping). Fails with ERROR_NOT_ISOMERS.
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
    type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
    type(molpair_t), intent(out) :: pair
    integer(IK), intent(out) :: error_code
 
    call set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    call set_coordinates(pair)
 end subroutine
 
 subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, error_code)
 ! Prepare two molecules with bond graphs (conformsd, isormsd). Fails, in
-! this order of checks, with MOLALIGN_ERROR_NOT_ISOMERS, then (only with
-! usebondtype_flag) MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
-! MOLALIGN_ERROR_INVALID_BOND_TYPE, then MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
+! this order of checks, with ERROR_NOT_ISOMERS, then (only with
+! usebondtype_flag) ERROR_UNDEFINED_BOND_TYPE or
+! ERROR_INVALID_BOND_TYPE, then ERROR_TOO_MANY_FRAGMENTS
 ! when either molecule has more than max_frags fragments (pair%n_frag1
 ! and pair%n_frag2 tell which). With keepstereo_flag and remap_flag it
 ! also sets the stereo tags (set_stereo_tags).
@@ -141,10 +141,10 @@ subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, 
    pair%max_frags = max_frags
 
    call set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    call set_bond_graphs(pair, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    call set_coordinates(pair)
 
@@ -153,7 +153,7 @@ end subroutine
 
 subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
 ! Pad the molecules, select the included atoms and collect their atom
-! types. Fails with MOLALIGN_ERROR_NOT_ISOMERS when the molecules are not
+! types. Fails with ERROR_NOT_ISOMERS when the molecules are not
 ! isomers. Without heavy_flag the atom sets hold all real atoms, so
 ! different hydrogen counts are caught here.
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
@@ -161,7 +161,7 @@ subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
    type(molpair_t), intent(inout) :: pair
    integer(IK), intent(out) :: error_code
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    pair%atoms1 = atoms1
    pair%atoms2 = atoms2
@@ -191,7 +191,7 @@ subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
 
    ! Abort if molecules are not isomers
    if (any(pair%atomtypes%parts%n_item1 /= pair%atomtypes%parts%n_item2)) then
-      error_code = MOLALIGN_ERROR_NOT_ISOMERS
+      error_code = ERROR_NOT_ISOMERS
       return
    end if
 end subroutine
@@ -199,8 +199,8 @@ end subroutine
 subroutine set_bond_graphs(pair, error_code)
 ! Bond graphs of the included atoms (bonds to excluded atoms are dropped),
 ! with the bonds perceived from geometry with rebond_flag. Fails with
-! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or MOLALIGN_ERROR_INVALID_BOND_TYPE
-! (only with usebondtype_flag), then with MOLALIGN_ERROR_TOO_MANY_FRAGMENTS.
+! ERROR_UNDEFINED_BOND_TYPE or ERROR_INVALID_BOND_TYPE
+! (only with usebondtype_flag), then with ERROR_TOO_MANY_FRAGMENTS.
    type(molpair_t), intent(inout) :: pair
    integer(IK), intent(out) :: error_code
 
@@ -211,12 +211,12 @@ subroutine set_bond_graphs(pair, error_code)
    end if
 
    ! With usebondtype_flag, reject invalid bond types between included
-   ! atoms (MOLALIGN_ERROR_UNDEFINED_BOND_TYPE or
-   ! MOLALIGN_ERROR_INVALID_BOND_TYPE)
+   ! atoms (ERROR_UNDEFINED_BOND_TYPE or
+   ! ERROR_INVALID_BOND_TYPE)
    call check_bondtypes(pair%atomset1, pair%n_padding, pair%bonds1, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
    call check_bondtypes(pair%atomset2, pair%n_padding, pair%bonds2, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    ! Without usebondtype_flag only connectivity counts: adjacency_from_bonds
    ! makes every bond UNDEFINED_BOND_TYPE. With it, two atom pairs match
@@ -224,16 +224,16 @@ subroutine set_bond_graphs(pair, error_code)
    ! guide the HNA refinement and count in the adjacency difference; bonds
    ! of undefined type are then an error.
    call adjacency_from_bonds(pair%atomset1, pair%n_padding, pair%bonds1, pair%adjcs1, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
    call adjacency_from_bonds(pair%atomset2, pair%n_padding, pair%bonds2, pair%adjcs2, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    ! Abort if either molecule has more fragments than allowed (counted on
    ! the bond graph of the included atoms, which is what the search uses)
    pair%n_frag1 = count_fragments(pair%adjcs1)
    pair%n_frag2 = count_fragments(pair%adjcs2)
    if (pair%n_frag1 > pair%max_frags .or. pair%n_frag2 > pair%max_frags) then
-      error_code = MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
+      error_code = ERROR_TOO_MANY_FRAGMENTS
       return
    end if
 end subroutine
@@ -320,18 +320,18 @@ subroutine check_atom_order(pair, error_code)
 ! Without remapping the input atom order is kept, so the same atoms must be
 ! included in both molecules, with the same types (the isomer check
 ! guarantees that both atom sets have the same size). Fails with
-! MOLALIGN_ERROR_ATOM_TYPE_MISMATCH otherwise.
+! ERROR_ATOM_TYPE_MISMATCH otherwise.
    type(molpair_t), intent(in) :: pair
    integer(IK), intent(out) :: error_code
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    if (any(pair%atomset1 /= pair%atomset2)) then
-      error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
+      error_code = ERROR_ATOM_TYPE_MISMATCH
       return
    end if
    if (any(pair%atomtypes%itemdir1 /= pair%atomtypes%itemdir2)) then
-      error_code = MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
+      error_code = ERROR_ATOM_TYPE_MISMATCH
       return
    end if
 end subroutine
@@ -424,19 +424,19 @@ end subroutine
 subroutine stop_on_pair_error(pair, error_code)
 ! For the programs: stop with a message when error_code is one of the errors
 ! of prepare_atom_pair, prepare_bonded_pair and check_atom_order, and
-! return when it is MOLALIGN_SUCCESS
+! return when it is SUCCESS
    type(molpair_t), intent(in) :: pair
    integer(IK), intent(in) :: error_code
 
-   if (error_code == MOLALIGN_SUCCESS) then
+   if (error_code == SUCCESS) then
       return
-   else if (error_code == MOLALIGN_ERROR_NOT_ISOMERS) then
+   else if (error_code == ERROR_NOT_ISOMERS) then
       write (stderr, '(A)') 'These molecules are not isomers'
-   else if (error_code == MOLALIGN_ERROR_UNDEFINED_BOND_TYPE) then
+   else if (error_code == ERROR_UNDEFINED_BOND_TYPE) then
       write (stderr, '(A)') 'Bonds of undefined type cannot be compared (see -usebondtype)'
-   else if (error_code == MOLALIGN_ERROR_INVALID_BOND_TYPE) then
+   else if (error_code == ERROR_INVALID_BOND_TYPE) then
       write (stderr, '(A)') 'Invalid bond type between compared atoms'
-   else if (error_code == MOLALIGN_ERROR_TOO_MANY_FRAGMENTS) then
+   else if (error_code == ERROR_TOO_MANY_FRAGMENTS) then
       if (pair%n_frag1 > pair%max_frags) then
          write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frag1, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
@@ -444,7 +444,7 @@ subroutine stop_on_pair_error(pair, error_code)
          write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frag2, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
       end if
-   else if (error_code == MOLALIGN_ERROR_ATOM_TYPE_MISMATCH) then
+   else if (error_code == ERROR_ATOM_TYPE_MISMATCH) then
       write (stderr, '(A)') 'Atoms do not match'
    else
       error stop 'stop_on_pair_error: unexpected error code'

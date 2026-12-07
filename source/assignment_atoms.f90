@@ -78,7 +78,7 @@ subroutine assign_atoms_pruned( atomtypes, coords1, coords2, prunes, mapping1, e
    integer(IK) :: h, n
    real(RK) :: dist
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
    allocate (submap1(maxval(atomtypes%parts%n_item1)))
 
    ! Every atom belongs to one atom type, so mapping1 is fully assigned
@@ -86,7 +86,7 @@ subroutine assign_atoms_pruned( atomtypes, coords1, coords2, prunes, mapping1, e
       n = atomtypes%parts(h)%n_item1
       call solve_lap_pruned(n, atomtypes%parts(h)%items1, atomtypes%parts(h)%items2, &
             coords1, coords2, prunes(h)%a, submap1, dist, error_code)
-      if (error_code /= MOLALIGN_SUCCESS) return
+      if (error_code /= SUCCESS) return
       mapping1(atomtypes%parts(h)%items1) = atomtypes%parts(h)%items2(submap1(1:n))
    end do
 end subroutine
@@ -116,14 +116,14 @@ subroutine solve_lap_pruned(n, s1, s2, x1, x2, pruned, submap1, dist, error_code
    integer(int64), allocatable :: cc(:)
    logical(LK) :: found, col_used(n)
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    ! A fully pruned row or column leaves no feasible assignment. Catch it
    ! before calling jovosap, which does not report infeasibility and whose
    ! result on such a matrix is undefined.
    do i = 1, n
       if (all(pruned(:, i)) .or. all(pruned(i, :))) then
-         error_code = MOLALIGN_ERROR_ASSIGNMENT_FAILED
+         error_code = ERROR_ASSIGNMENT_FAILED
          return
       end if
    end do
@@ -159,11 +159,11 @@ subroutine solve_lap_pruned(n, s1, s2, x1, x2, pruned, submap1, dist, error_code
    h = 0
    do i = 1, n
       if (submap1(i) < 1 .or. submap1(i) > n) then
-         error_code = MOLALIGN_ERROR_ASSIGNMENT_FAILED
+         error_code = ERROR_ASSIGNMENT_FAILED
          return
       end if
       if (col_used(submap1(i))) then
-         error_code = MOLALIGN_ERROR_ASSIGNMENT_FAILED
+         error_code = ERROR_ASSIGNMENT_FAILED
          return
       end if
       col_used(submap1(i)) = .true.
@@ -177,7 +177,7 @@ subroutine solve_lap_pruned(n, s1, s2, x1, x2, pruned, submap1, dist, error_code
       end do
       if (.not. found) then
          ! Assignment uses a pruned pair: pruning tolerance might be too tight
-         error_code = MOLALIGN_ERROR_ASSIGNMENT_FAILED
+         error_code = ERROR_ASSIGNMENT_FAILED
          return
       end if
    end do

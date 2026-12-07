@@ -1,6 +1,6 @@
 set(FORTRAN_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
-# The molalign library is consumed by the C/Cython bindings, so it needs
+# The molalignlib library is consumed by the C/Cython bindings, so it needs
 # the ISO-C-compatible kinds module.
 set(KINDS_MODULE kinds_iso_c.f90)
 
@@ -48,44 +48,45 @@ foreach(line ${_clib_lines})
 endforeach()
 
 # ---------------------------------------------------------------------------
-# Target: molalign (libmolalign.a)
+# Target: molalignlib (libmolalignlib.a)
 #   Uses kinds_iso_c.f90 (for C bindings). Part of the default build.
 #   All module sources live here, including clib_atormsd.f90 and
 #   clib_conformsd.f90. The programs below and the Python extension (see
 #   bindings/python/CMakeLists.txt) all link against this one target, so
 #   nothing is compiled twice.
 #
-#   Link it through the alias MolAlignLib::molalign: a name containing
+#   Link it through the alias MolAlignLib::molalignlib: a name containing
 #   "::" must be a target, so a typo is a configure-time error instead of
-#   a silent fallback to a plain -lmolalign flag.
-#
-#   Symbol visibility defaults to hidden (-fvisibility=hidden, set
-#   globally in the top-level CMakeLists.txt), which keeps the library's
-#   symbols out of the dynamic symbol table of the Python extension.
+#   a silent fallback to a plain -lmolalignlib flag.
 # ---------------------------------------------------------------------------
-add_library(molalign STATIC ${LIB_SOURCES})
-add_library(MolAlignLib::molalign ALIAS molalign)
+add_library(molalignlib STATIC ${LIB_SOURCES})
+add_library(MolAlignLib::molalignlib ALIAS molalignlib)
 
-set_target_properties(molalign PROPERTIES
+set_target_properties(molalignlib PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     Fortran_MODULE_DIRECTORY  ${CMAKE_BINARY_DIR}/modules/molalignlib
 )
 
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/modules/molalignlib)
 
-target_include_directories(molalign PUBLIC
+target_include_directories(molalignlib PUBLIC
     $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/modules/molalignlib>
     $<INSTALL_INTERFACE:include/molalignlib>
 )
 
-install(TARGETS molalign
-    ARCHIVE DESTINATION lib
-    LIBRARY DESTINATION lib
-)
+# Installed for C users only. The Python extension already contains the
+# library, so it is left out of the wheel (scikit-build-core installs into
+# the wheel's site-packages directory).
+if(NOT SKBUILD)
+    install(TARGETS molalignlib
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+    )
+endif()
 
 # ---------------------------------------------------------------------------
 # Targets: programs (skipped when called from scikit-build)
-#   Each executable links against the molalign library directly — no
+#   Each executable links against the molalignlib library directly — no
 #   intermediate OBJECT library needed, so no sources are compiled a
 #   second time.
 # ---------------------------------------------------------------------------
@@ -108,7 +109,7 @@ if(NOT SKBUILD)
                         ${FORTRAN_SRC_DIR}/${src_rel}
                     )
 
-                    target_link_libraries(${exec_name} PRIVATE MolAlignLib::molalign)
+                    target_link_libraries(${exec_name} PRIVATE MolAlignLib::molalignlib)
 
                     set_target_properties(${exec_name} PROPERTIES
                         Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/modules/molalignlib

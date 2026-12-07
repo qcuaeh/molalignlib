@@ -68,7 +68,7 @@ printstats_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
-max_records = 1
+max_records = MAX_RECORDS_DEFAULT
 min_freq = ATO_FREQ_DEFAULT
 max_trials = MAX_TRIALS_DEFAULT
 prune_procedure => prune_none
@@ -232,7 +232,8 @@ subroutine print_usage()
          // str(ATO_FREQ_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &
          // str(MAX_TRIALS_DEFAULT) // ')')
-   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: 1)')
+   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: ' &
+         // str(MAX_RECORDS_DEFAULT) // ')')
    call print_option('-coords FORMAT', 'Write the coordinates of cluster 2 to stdout in FORMAT (xyz, sdf or mol2)')
    call print_option('-printmapping', 'Print the 1-based atom permutation after each RMSD')
    call print_option('-printstats', 'Print optimisation statistics (needs -align -remap)')

@@ -65,7 +65,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 ! the tagged centers whenever possible. With stereo the records are ranked
 ! by the number of centers they invert (mapdiff), then by distance; the
 ! exhaustive search ranks the same way. stereo and prune_flag are
-! incompatible (MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS).
+! incompatible (ERROR_INCOMPATIBLE_OPTIONS).
 !
 ! adjcs, atomtypes and coords hold the included atoms only, in a common
 ! numbering; the atom permutations stored in register use that numbering.
@@ -88,16 +88,16 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 
    allocate (coords2r(size(coords2, 1), size(coords2, 2)))
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
    if (present(stereo) .and. prune_flag) then
-      error_code = MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
+      error_code = ERROR_INCOMPATIBLE_OPTIONS
       return
    end if
 
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches
    call build_cache_arrays( adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    ! Where each tagged center is resolved in the assignment tree
    if (present(stereo)) call build_stereo_plan( cache_arrays, stereo, plan)
@@ -213,7 +213,7 @@ subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches
    call build_cache_arrays( adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
-   if (error_code /= MOLALIGN_SUCCESS) return
+   if (error_code /= SUCCESS) return
 
    if (printassigntree_flag) then
       call print_assignment_tree_array( atomtypes, cache_arrays)

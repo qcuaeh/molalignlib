@@ -1,9 +1,9 @@
 # cython: language_level=3
 """
 Python interface of MolAlignLib, compiled with Cython into a single
-extension module. The low-level wrappers _ato_rmsd and _confo_rmsd call
-the C functions of molalign.h directly; the high-level classes below are
-built on them.
+extension module. The low-level wrappers _ato_rmsd and _confo_rmsd call the
+C functions of molalignlib.h directly; the high-level classes below are built
+on them.
 
 Supported file formats (via chemfiles):
   - XYZ        (.xyz)
@@ -68,30 +68,27 @@ np.import_array()
 
 
 # =========================================================================== #
-# Low-level wrappers of the C functions (molalign.h)                          #
+# Low-level wrappers of the C functions (molalignlib.h)                       #
 # =========================================================================== #
 
 # The C functions keep their names; the Python wrappers below are private
 # (_ato_rmsd, _confo_rmsd). Validation, buffer allocation, error
 # handling and result packing are shared helpers.
-cdef extern from "molalign.h":
-    # Error codes of the error_code argument, taken from molalign.h so
+cdef extern from "molalignlib.h":
+    # Error codes of the error_code argument, taken from molalignlib.h so
     # their values are not repeated here
-    enum: MOLALIGN_SUCCESS
-    enum: MOLALIGN_ERROR_NOT_ISOMERS
-    enum: MOLALIGN_ERROR_ATOM_TYPE_MISMATCH
-    enum: MOLALIGN_ERROR_TOO_MANY_FRAGMENTS
-    enum: MOLALIGN_ERROR_BOND_MISMATCH
-    enum: MOLALIGN_ERROR_NOT_CONFORMERS
-    enum: MOLALIGN_ERROR_ASSIGNMENT_FAILED
-    enum: MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER
-    enum: MOLALIGN_ERROR_INVALID_BOUND
-    enum: MOLALIGN_ERROR_INVALID_BOND_TYPE
-    enum: MOLALIGN_ERROR_UNDEFINED_BOND_TYPE
-    enum: MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS
-
-    # Default bond detection tolerance (a macro in molalign.h)
-    const double MOLALIGN_BOND_TOL_DEFAULT
+    enum: MOLALIGNLIB_SUCCESS
+    enum: MOLALIGNLIB_ERROR_NOT_ISOMERS
+    enum: MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH
+    enum: MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS
+    enum: MOLALIGNLIB_ERROR_BOND_MISMATCH
+    enum: MOLALIGNLIB_ERROR_NOT_CONFORMERS
+    enum: MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED
+    enum: MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER
+    enum: MOLALIGNLIB_ERROR_INVALID_BOUND
+    enum: MOLALIGNLIB_ERROR_INVALID_BOND_TYPE
+    enum: MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE
+    enum: MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
 
     void ato_rmsd(
         int n_atom1, const int *atom_data1, const double *coords1,
@@ -119,32 +116,32 @@ cdef extern from "molalign.h":
         double *transform_list, int *n_record, int *error_code)
 
 
-# Default bond detection tolerance (Angstrom) of rebond=True, taken from
-# molalign.h (BOND_TOL_DEFAULT in parameters.f90)
-BOND_TOL_DEFAULT = MOLALIGN_BOND_TOL_DEFAULT
+# Default bond detection tolerance (Angstrom) of rebond=True: the default of
+# -bondtol in the command-line programs (BOND_TOL_DEFAULT in parameters.f90)
+BOND_TOL_DEFAULT = 0.4
 
 
 # Messages for every error code of the C functions. Each function can only
-# return a subset of them (see molalign.h); codes that a function never
+# return a subset of them (see molalignlib.h); codes that a function never
 # returns are simply never looked up for it.
 _ERROR_MESSAGES = {
-    MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER: "Atomic number out of range (valid: 1 to 104; there is no dummy element).",
-    MOLALIGN_ERROR_NOT_ISOMERS: "Molecules are not isomers (different atom counts or compositions).",
-    MOLALIGN_ERROR_ATOM_TYPE_MISMATCH: "Atom type mismatch between the two molecules.",
-    MOLALIGN_ERROR_TOO_MANY_FRAGMENTS: "One or both molecules have more molecular fragments "
+    MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER: "Atomic number out of range (valid: 1 to 104; there is no dummy element).",
+    MOLALIGNLIB_ERROR_NOT_ISOMERS: "Molecules are not isomers (different atom counts or compositions).",
+    MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH: "Atom type mismatch between the two molecules.",
+    MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS: "One or both molecules have more molecular fragments "
        "(connected components of the bond graph) than max_frags.",
-    MOLALIGN_ERROR_BOND_MISMATCH: "Bond connectivity mismatch between the two conformers, or bond "
+    MOLALIGNLIB_ERROR_BOND_MISMATCH: "Bond connectivity mismatch between the two conformers, or bond "
        "type mismatch when usebondtype_flag=True (only raised when remap_flag=False).",
-    MOLALIGN_ERROR_NOT_CONFORMERS: "Molecules are not conformers (same composition but different "
+    MOLALIGNLIB_ERROR_NOT_CONFORMERS: "Molecules are not conformers (same composition but different "
        "bond graphs, or different bond types when usebondtype_flag=True; only raised when "
        "remap_flag=True).",
-    MOLALIGN_ERROR_ASSIGNMENT_FAILED: "Assignment failed (pruning tolerance might be too tight).",
-    MOLALIGN_ERROR_INVALID_BOUND: "A bound parameter is out of range.",
-    MOLALIGN_ERROR_INVALID_BOND_TYPE: "Invalid bond type code between compared atoms (not the "
+    MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED: "Assignment failed (pruning tolerance might be too tight).",
+    MOLALIGNLIB_ERROR_INVALID_BOUND: "A bound parameter is out of range.",
+    MOLALIGNLIB_ERROR_INVALID_BOND_TYPE: "Invalid bond type code between compared atoms (not the "
        "code of any bond type label; only raised when usebondtype_flag=True).",
-    MOLALIGN_ERROR_UNDEFINED_BOND_TYPE: "Bond of undefined type between compared atoms; it "
+    MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE: "Bond of undefined type between compared atoms; it "
        "cannot be compared when usebondtype_flag=True.",
-    MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options: keepstereo_flag (keep_stereo) "
+    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options: keepstereo_flag (keep_stereo) "
        "cannot be used with prune_flag (prune).",
 }
 
@@ -177,7 +174,7 @@ def _validate_counts(**counts):
     """
     Validate count parameters (*_freq, max_*):
     each must be >= 1. Raise ValueError naming the first offending one.
-    The C functions check them as well (MOLALIGN_ERROR_INVALID_BOUND),
+    The C functions check them as well (MOLALIGNLIB_ERROR_INVALID_BOUND),
     but checking here gives a precise message before any buffer is
     allocated.
     """
@@ -198,13 +195,13 @@ cdef _validate_bonds(np.ndarray[np.int32_t, ndim=2] bd1,
 cdef double _bond_tol_value(bond_tol) except? -1.0:
     """C value of bond_tol: BOND_TOL_DEFAULT when bond_tol is None."""
     if bond_tol is None:
-        return MOLALIGN_BOND_TOL_DEFAULT
+        return BOND_TOL_DEFAULT
     return <double>bond_tol
 
 
 cdef _raise_on_error(int err, str func_name):
     """Raise ValueError for a nonzero error code from the C library."""
-    if err != MOLALIGN_SUCCESS:
+    if err != MOLALIGNLIB_SUCCESS:
         raise ValueError(
             _ERROR_MESSAGES.get(err, "{} error code {}.".format(func_name, err))
         )
@@ -272,7 +269,7 @@ def _ato_rmsd(
     int    max_records = 1,
 ):
     """
-    Thin wrapper around the C ``ato_rmsd`` function (see molalign.h
+    Thin wrapper around the C ``ato_rmsd`` function (see molalignlib.h
     for the meaning of the flags).
 
     Parameters
@@ -400,7 +397,7 @@ def _confo_rmsd(
 ):
     """
     Thin wrapper around the C ``confo_rmsd`` function (see
-    molalign.h for the meaning of the flags).
+    molalignlib.h for the meaning of the flags).
 
     Parameters
     ----------
@@ -412,7 +409,7 @@ def _confo_rmsd(
     bond_data1, bond_data2 : int32 array, shape (b, 3), or None
         ``[[a1, a2, bond_type], ...]`` (1-based atom indices); every row is
         a bond. bond_type is the code of a bond type label (see "Bond
-        types" in molalign.h), compared literally; it is only used with
+        types" in molalignlib.h), compared literally; it is only used with
         ``usebondtype_flag``, and any value is accepted without it.
         Pass ``None`` (or omit) when ``rebond_flag=True``; in that case the
         library derives connectivity from geometry.
@@ -484,7 +481,7 @@ def _confo_rmsd(
     _validate_counts(min_freq=min_freq, max_trials=max_trials,
                      max_frags=max_frags, max_records=max_records)
 
-    # The C function rejects this too (MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS);
+    # The C function rejects this too (MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS);
     # checking here gives the message before any buffer is allocated
     if keepstereo_flag and prune_flag:
         raise ValueError("keepstereo_flag cannot be used with prune_flag")

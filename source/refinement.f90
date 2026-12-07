@@ -190,7 +190,7 @@ end subroutine
 subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
 ! Self-consistent HNA partition of both molecules: starting from the atom
 ! types, refine until no part splits. The result is the last level of
-! hna_chain. Fails with MOLALIGN_ERROR_NOT_CONFORMERS when a part holds
+! hna_chain. Fails with ERROR_NOT_CONFORMERS when a part holds
 ! different numbers of atoms of each molecule (non-isomorphic graphs).
 !
 ! hna_chain and hna_tree (the part tree its levels refer to) are returned
@@ -204,7 +204,7 @@ subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, err
    ! Local variables
    integer(IK) :: n_split
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    hna_chain => chain_from_partition( atomtypes, hna_tree)
 
@@ -214,7 +214,7 @@ subroutine build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, err
    end do
 
    if (is_partition_uneven(hna_chain%last_level%parts)) then
-      error_code = MOLALIGN_ERROR_NOT_CONFORMERS
+      error_code = ERROR_NOT_CONFORMERS
       return
    end if
 end subroutine
@@ -426,7 +426,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
    type(partition_node_t), pointer :: child_part
    integer(IK) :: n_split, k
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    level => hna_chain%last_level
    next_level => add_level(hna_chain)
@@ -465,7 +465,7 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 
    if (is_partition_uneven(hna_chain%last_level%parts)) then
       choices%failed_split = k
-      error_code = MOLALIGN_ERROR_NOT_CONFORMERS
+      error_code = ERROR_NOT_CONFORMERS
       return
    end if
 
@@ -506,7 +506,7 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
    type(assignment_node_t), pointer :: new_branch
    type(partref_node_t), pointer :: partref
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    partref => branch_parts%first_partref
    do while (associated(partref))
@@ -515,12 +515,12 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
          ! Candidate list for this subtree only: emptied once it is processed
          call split_dependent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
                partref%part, partref%part, choices, error_code)
-         if (error_code == MOLALIGN_SUCCESS) then
+         if (error_code == SUCCESS) then
             call split_independent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
                   choices, error_code)
          end if
          call clear_part_list(new_branch_parts)
-         if (error_code /= MOLALIGN_SUCCESS) return
+         if (error_code /= SUCCESS) return
       end if
       partref => partref%nextref
    end do
@@ -532,7 +532,7 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! searches (assignment_tree and the search modules). The linked lists are
 ! only used while building and are freed before returning, on success and
 ! on error. Fails
-! with MOLALIGN_ERROR_NOT_CONFORMERS when the bond graphs are found not to
+! with ERROR_NOT_CONFORMERS when the bond graphs are found not to
 ! be isomorphic.
 !
 ! When a partner makes the partition uneven, the tree is rebuilt with the
@@ -563,7 +563,7 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
       call build_schna_chain(adjcs1, adjcs2, atomtypes, hna_chain, hna_tree, error_code)
    end if
 
-   if (error_code == MOLALIGN_SUCCESS) then
+   if (error_code == SUCCESS) then
       ! Every split individualizes a pair of atoms
       allocate (choices%choice(size(adjcs1)), choices%n_option(size(adjcs1)))
       choices%choice = 1
@@ -574,7 +574,7 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
          choices%failed_split = 0
          call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, choices, &
                cache_arrays, error_code)
-         if (error_code /= MOLALIGN_ERROR_NOT_CONFORMERS) exit
+         if (error_code /= ERROR_NOT_CONFORMERS) exit
          if (choices%failed_split == 0) exit
 
          ! Next choice list: advance the last split that has a partner left,
@@ -618,7 +618,7 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arra
    type(level_t), pointer :: first_level
    type(partref_node_t), pointer :: partref
 
-   error_code = MOLALIGN_SUCCESS
+   error_code = SUCCESS
 
    partition_tree => new_root_part()
    assignment_tree => new_root_node()
@@ -637,7 +637,7 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arra
    call split_independent_parts( adjcs1, adjcs2, hna_chain, assignment_tree, branch_parts, &
          choices, error_code)
 
-   if (error_code == MOLALIGN_SUCCESS) then
+   if (error_code == SUCCESS) then
       ! Array representation for the searches
       call cache_trees( partition_tree, assignment_tree, adjcs1, adjcs2, cache_arrays)
    end if

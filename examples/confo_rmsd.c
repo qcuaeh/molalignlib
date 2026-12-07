@@ -8,15 +8,15 @@
  *
  * Compile:
  *   gcc confo_rmsd.c -o confo_rmsd \
- *       -I path/to/molalign.h/directory \
- *       -L path/to/libmolalign.a/directory \
- *       -lmolalign -lgfortran -lm
+ *       -I path/to/molalignlib.h/directory \
+ *       -L path/to/libmolalignlib.a/directory \
+ *       -lmolalignlib -lgfortran -lm
  *
  * Run:
  *   ./confo_rmsd file1.sdf file2.sdf [options]
  *
  * Run it without arguments for the list of options. Each option sets the
- * confo_rmsd argument of the same name (see molalign.h).
+ * confo_rmsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
  * permutation that maps molecule 2 onto molecule 1. With -coords, molecule
@@ -28,7 +28,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdbool.h>
-#include "molalign.h"
+#include "molalignlib.h"
 
 /* ---- Elements ---- */
 
@@ -64,7 +64,7 @@ static int atomic_number(const char *symbol)
 
 /* ---- Bond types ---- */
 
-/* Bond type codes (see "Bond types" in molalign.h): a single digit d has
+/* Bond type codes (see "Bond types" in molalignlib.h): a single digit d has
  * code d, and a two-letter label "ab" has code 10 + 36*a + b, with
  * a = 0..25 for a..z and b = 0..35 for 0..9, a..z. */
 #define BOND_SINGLE    1
@@ -72,6 +72,10 @@ static int atomic_number(const char *symbol)
 #define BOND_TRIPLE    3
 #define BOND_AROMATIC  (10 + 36*('a' - 'a') + 10 + ('r' - 'a'))   /* "ar" = 37 */
 #define BOND_UNDEFINED 1446
+
+/* Bond-detection tolerance of -rebond (Angstrom) unless -bondtol is given:
+ * the default of the conformsd program */
+#define BOND_TOL_DEFAULT 0.4
 
 /* Code of a V2000 bond type: 1-3 single to triple, 4 aromatic; the query
  * types (5-8) have no fixed meaning, so they are of undefined type, which
@@ -201,22 +205,22 @@ static void print_usage(const char *prog)
         "  -printassigntree  Print the assignment tree (with -remap)\n"
         "  -random           Seed the random-number generator from the clock\n"
         "  -coords           Write molecule 2, reordered and transformed, as XYZ\n",
-        prog, MOLALIGN_BOND_TOL_DEFAULT);
+        prog, BOND_TOL_DEFAULT);
 }
 
 static const char *error_message(int error_code)
 {
     switch (error_code) {
-    case MOLALIGN_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecords must be at least 1";
-    case MOLALIGN_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
-    case MOLALIGN_ERROR_NOT_ISOMERS:            return "The molecules have different atoms";
-    case MOLALIGN_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
-    case MOLALIGN_ERROR_BOND_MISMATCH:          return "The bonds are not in the same order (use -remap)";
-    case MOLALIGN_ERROR_NOT_CONFORMERS:         return "The molecules have different bond graphs";
-    case MOLALIGN_ERROR_TOO_MANY_FRAGMENTS:     return "Too many molecular fragments (see -maxfrags)";
-    case MOLALIGN_ERROR_INVALID_BOND_TYPE:      return "Invalid bond type";
-    case MOLALIGN_ERROR_UNDEFINED_BOND_TYPE:    return "Bonds of undefined type cannot be compared (see -usebondtype)";
-    case MOLALIGN_ERROR_INCOMPATIBLE_OPTIONS:   return "-keepstereo and -prune cannot be used together";
+    case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecords must be at least 1";
+    case MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
+    case MOLALIGNLIB_ERROR_NOT_ISOMERS:            return "The molecules have different atoms";
+    case MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
+    case MOLALIGNLIB_ERROR_BOND_MISMATCH:          return "The bonds are not in the same order (use -remap)";
+    case MOLALIGNLIB_ERROR_NOT_CONFORMERS:         return "The molecules have different bond graphs";
+    case MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS:     return "Too many molecular fragments (see -maxfrags)";
+    case MOLALIGNLIB_ERROR_INVALID_BOND_TYPE:      return "Invalid bond type";
+    case MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE:    return "Bonds of undefined type cannot be compared (see -usebondtype)";
+    case MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS:   return "-keepstereo and -prune cannot be used together";
     default:                                    return "Unexpected error";
     }
 }
@@ -228,7 +232,7 @@ int main(int argc, char **argv)
     bool mirror = false, rebond = false, usebondtype = false;
     bool keepstereo = false, prune = false;
     bool printstats = false, printassigntree = false, random = false;
-    double bond_tol = MOLALIGN_BOND_TOL_DEFAULT;
+    double bond_tol = BOND_TOL_DEFAULT;
     int min_freq = 100, max_trials = 10000, max_frags = 1, max_records = 1;
     bool coords_out = false;
     const char *paths[2];
@@ -262,7 +266,7 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
     if (n_path != 2) { fprintf(stderr, "Two MOL/SDF files are required\n"); return 1; }
-    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGN_ERROR_INVALID_BOUND)); return 1; }
+    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGNLIB_ERROR_INVALID_BOUND)); return 1; }
 
     int n_atom1, n_atom2, n_bond1, n_bond2;
     int *atom_data1, *atom_data2, *bond_data1, *bond_data2;
@@ -295,7 +299,7 @@ int main(int argc, char **argv)
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
-    if (error_code != MOLALIGN_SUCCESS) {
+    if (error_code != MOLALIGNLIB_SUCCESS) {
         fprintf(stderr, "Error: %s\n", error_message(error_code));
         return 1;
     }

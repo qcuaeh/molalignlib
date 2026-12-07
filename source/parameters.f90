@@ -58,10 +58,11 @@ integer(IK), parameter :: MAX_COORDNUM = 10
 
 ! Default bond perception tolerance (Angstrom): with -rebond two atoms are
 ! bonded when closer than the sum of their covalent radii plus this value
-! (see molecule::bonds_from_atoms; changed with -bondtol). Keep in sync with
-! MOLALIGN_BOND_TOL_DEFAULT in molalign.h.
+! (see molecule::bonds_from_atoms; changed with -bondtol)
 real(RK), parameter :: BOND_TOL_DEFAULT = 0.4_RK
 
+! Default maximum number of recorded solutions
+integer(IK), parameter :: MAX_RECORDS_DEFAULT = 1
 ! Default maximum number of random trials
 integer(IK), parameter :: MAX_TRIALS_DEFAULT = 10000
 
