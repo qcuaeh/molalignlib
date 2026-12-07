@@ -44,7 +44,7 @@ subroutine confo_rmsd(                                              &
 !   c_n_bond1/2   : number of bonds (may be 0 when c_rebond_flag is true, i.e. derive from geometry)
 !   c_bond_data1/2 : flat bond array, length c_n_bond*3, layout: [atom1, atom2, type, ...]
 !                    (1-based atom indices as in the original file; type
-!                    is the code of a bond type label, see parameters.f90,
+!                    is the code of a bond type label, see bond_types.f90,
 !                    or UNDEFINED_BOND_TYPE (1446) for a bond of undefined
 !                    type. Without c_usebondtype_flag the type is not used,
 !                    and any value is accepted)

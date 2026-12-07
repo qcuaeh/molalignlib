@@ -52,6 +52,7 @@ module stereo_tags
 ! molecule 2, which compares with the reflected structure. Rotations and
 ! translations do not change the tags.
 use parameters
+use bond_types
 use adjacency
 use molecule, only: bond_t
 implicit none

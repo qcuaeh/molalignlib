@@ -16,6 +16,7 @@
 
 module file_utils
 use parameters
+use bond_types
 use str_utils
 use chemdata
 implicit none
@@ -102,7 +103,7 @@ end subroutine
 
 function bondtype_code(typestr) result(code)
 ! Integer code of a bond type string, case insensitive, surrounding blanks
-! ignored (see parameters):
+! ignored (see bond_types):
 !   d     a digit 1-9                         -> d
 !   ab    a letter, then a letter or a digit  -> BOND_BLOCK2 + 36*a + b
 !   nsd   a digit, a separator, a digit       -> BOND_BLOCK3 + 100*s + 10*n + d

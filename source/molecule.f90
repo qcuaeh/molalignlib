@@ -17,6 +17,7 @@
 module molecule
 ! Atoms and bonds of a molecule, atom selection and coordinate transforms
 use parameters
+use bond_types
 use error_codes
 use flags
 use chemdata
@@ -386,7 +387,7 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
 ! UNDEFINED_BOND_TYPE, whatever its type code (0 included). With it each
 ! neighbor carries the type of its bond exactly as stored in bonds, which
 ! check_bondtypes must have found valid. Bond types are compared literally,
-! for equality of their codes, never interpreted (see parameters). A bond
+! for equality of their codes, never interpreted (see bond_types). A bond
 ! of undefined type (UNDEFINED_BOND_TYPE) within the set
 ! cannot be compared, so with usebondtype_flag error_code is then
 ! MOLALIGN_ERROR_UNDEFINED_BOND_TYPE and adjcs is left unallocated.

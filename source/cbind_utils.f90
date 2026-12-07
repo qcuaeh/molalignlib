@@ -55,7 +55,7 @@ subroutine build_bonds(n, bonddata, bonds)
 ! Build a bond_t array from a flat C array:
 !   bonddata = [atom1_0, atom2_0, type_0, atom1_1, ...]  (length n*3)
 ! Atom indices are 1-based, as in MOL/SDF files. Every entry is a bond. Types
-! are bond type codes (see parameters), only used, and then validated, with
+! are bond type codes (see bond_types), only used, and then validated, with
 ! usebondtype_flag; without it any value is accepted.
    integer(IK), intent(in), value :: n
    integer(IK), dimension(n*3), intent(in) :: bonddata

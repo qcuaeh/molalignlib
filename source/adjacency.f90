@@ -18,6 +18,7 @@ module adjacency
 ! Bond graphs as adjacency lists with bond types, and their comparison under
 ! an atom mapping
 use parameters
+use bond_types
 use common_types
 use permutation
 use euclidean

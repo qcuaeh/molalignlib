@@ -22,6 +22,7 @@ module file_reading
 ! order, so the atoms and bonds returned only hold real atoms and real
 ! bonds.
 use parameters
+use bond_types
 use str_utils
 use chemdata
 use molecule
@@ -91,7 +92,7 @@ function next_token(line, pos) result(token)
 ! Next blank- or tab-separated token of line from position pos, which is
 ! advanced past it. Empty when there are no more tokens. Unlike
 ! list-directed input, slashes and commas are ordinary characters, as
-! they can be in bond type labels (see parameters).
+! they can be in bond type labels (see bond_types).
    character(*), intent(in) :: line
    integer(IK), intent(inout) :: pos
    character(:), allocatable :: token

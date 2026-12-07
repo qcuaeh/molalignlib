@@ -50,6 +50,7 @@ module assignment_tree
 ! (array_trees_t). The per-link vertex directories (itemdir1/2_entries) are
 ! rewritten while a pair choice is explored and cleared afterwards.
 use parameters
+use bond_types
 use common_types
 use permutation
 use sorting
