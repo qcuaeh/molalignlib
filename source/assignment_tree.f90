@@ -16,9 +16,10 @@
 
 module assignment_tree
 ! Assignment tree machinery shared by the conformer assignment searches
-! (assignment_local, assignment_pruned, assignment_global and
-! assignment_stereo): individualization of a pair of a split part, replay of
-! the refinement recorded in the links of a node, and export of the result.
+! (assignment_local, assignment_pruned and assignment_global):
+! individualization of a pair of a split part, replay of the refinement
+! recorded in the links of a node, export of the result, and the stereo
+! checks of keepstereo_flag (stereo_checks_t).
 ! See J. Chem. Theory Comput., doi:10.1021/acs.jctc.6c00545.
 !
 ! Each assignment tree node is a branch point that owns a split part: a leaf
@@ -32,7 +33,20 @@ module assignment_tree
 ! searches always pair the first atom of molecule 1 in the split part and
 ! only vary its partner in molecule 2. Consequently which atoms of molecule
 ! 1 a node fixes does not depend on the pair choices (only their partners
-! in molecule 2 do), which assignment_stereo relies on.
+! in molecule 2 do), which the stereo checks rely on.
+!
+! Stereo checks (keepstereo_flag). A tagged center (see stereo_tags) can be
+! checked once the images of all its members (the center and its
+! neighbours) are known. With keepstereo_flag the tree is built with nesting
+! (refinement::nest_t), which puts the members of every center on one
+! root-to-node path, so each center is checked at the node that fixes its
+! last member, on the images of the pairs fixed on the path
+! (stereo_checks_t%images). The checks depend only on the path, so the
+! children of a node stay independent and the searches rank the choices of
+! each child by inverted centers, then distance. Centers whose members are
+! not on one path (left by the nesting cap) are not checked by the searches
+! (n_unsupported) and are left to the post-search repair
+! (stereo_tags::fix_inverted_centers).
 !
 ! The atoms of a self-consistent part need not all be equivalent under
 ! automorphisms (e.g. in regular graphs, or rings of different sizes whose
@@ -56,6 +70,7 @@ use permutation
 use sorting
 use adjacency
 use indexed_list_types
+use stereo_tags
 implicit none
 private
 public get_mapping
@@ -63,6 +78,20 @@ public collect_leaf_assignments
 public assign_node_atoms
 public clear_node_dirs
 public MAPDIST_TOL
+public stereo_checks_t
+public build_stereo_checks
+public count_checked
+public count_checked_all
+
+! Tagged centers checked at each node of the tree (see the module header),
+! the tags they are checked with, and the images of the pairs fixed on the
+! current path of a search (0 elsewhere)
+type :: stereo_checks_t
+   integer(IK) :: n_center = 0, n_unsupported = 0
+   type(int_list), dimension(:), allocatable :: checked
+   integer(IK), dimension(:), allocatable :: tags1, tags2
+   integer(IK), dimension(:), allocatable :: images
+end type
 
 ! Tolerance of the assignment searches for sums of squared distances
 ! (mapdist): slack added to the distance budget of the pruned search, and
@@ -419,5 +448,152 @@ subroutine clear_node_dirs(cache_arrays, node_idx)
    cache_arrays%itemdir1_entries(:, first_link:last_link) = 0
    cache_arrays%itemdir2_entries(:, first_link:last_link) = 0
 end subroutine
+
+recursive subroutine find_fix_nodes(cache_arrays, node_idx, dry_map, fix_node, feasible)
+! Dry descent of the subtree of node node_idx: fix_node(atom) is set to the
+! node whose pair choice fixes atom of molecule 1, which does not depend on
+! the choice (see the module header). The partners of each split part are
+! tried in order, backtracking when a choice leaves a node below with no
+! feasible partner. feasible is false when some child has no feasible
+! choice; the partners the tree was built with are feasible, so the descent
+! from the root is.
+   type(array_trees_t), intent(inout) :: cache_arrays
+   integer(IK), intent(in) :: node_idx
+   type(partmap_t), intent(inout) :: dry_map
+   integer(IK), dimension(:), intent(inout) :: fix_node
+   logical(LK), intent(out) :: feasible
+   integer(IK) :: i, j, child_node_idx, n_before
+
+   feasible = .TRUE.
+
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
+      child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
+      n_before = dry_map%n_assigned
+      do j = 1, cache_arrays%parts(cache_arrays%nodes(child_node_idx)%split_part_idx)%n_item
+         call assign_node_atoms(cache_arrays, child_node_idx, 1, j, dry_map, feasible)
+         if (feasible) then
+            fix_node(dry_map%subset(n_before+1:dry_map%n_assigned)) = child_node_idx
+            call find_fix_nodes(cache_arrays, child_node_idx, dry_map, fix_node, feasible)
+         end if
+         call clear_node_dirs(cache_arrays, child_node_idx)
+         if (feasible) exit
+         dry_map%n_assigned = n_before
+      end do
+      if (.not. feasible) return
+   end do
+end subroutine
+
+subroutine build_stereo_checks(cache_arrays, stereo, checks)
+! Node at which each tagged center of molecule 1 is checked: the deepest
+! fixing node of its members, when the fixing nodes of the others are its
+! ancestors (see the module header). stereo must hold the tags of the bond
+! graphs of cache_arrays.
+   type(array_trees_t), intent(inout) :: cache_arrays
+   type(stereo_t), intent(in) :: stereo
+   type(stereo_checks_t), intent(out) :: checks
+   ! Local variables
+   integer(IK), dimension(:), allocatable :: parent, depth, fix_node
+   integer(IK) :: member_nodes(MAX_COORDNUM + 1)
+   integer(IK) :: n_node, n_member, u, i, a, deepest, w
+   logical(LK) :: feasible, on_path
+   type(partmap_t) :: dry_map
+
+   n_node = size(cache_arrays%nodes)
+
+   ! Parent and depth of every node (preorder: a parent comes first)
+   allocate (parent(n_node), depth(n_node))
+   parent = 0
+   do u = 1, n_node
+      do i = 1, size(cache_arrays%nodes(u)%child_indices)
+         parent(cache_arrays%nodes(u)%child_indices(i)) = u
+      end do
+   end do
+   depth(1) = 0
+   do u = 2, n_node
+      depth(u) = depth(parent(u)) + 1
+   end do
+
+   ! Fixing node of every atom (1 for the pairs fixed by the partition)
+   allocate (fix_node(cache_arrays%n_atom))
+   fix_node = 0
+   call submap_init(dry_map, cache_arrays%n_atom)
+   call collect_leaf_assignments(cache_arrays, 1, dry_map)
+   fix_node(dry_map%subset(:dry_map%n_assigned)) = 1
+   call find_fix_nodes(cache_arrays, 1, dry_map, fix_node, feasible)
+   if (.not. feasible) error stop 'build_stereo_checks: no feasible pair choice'
+
+   checks%tags1 = stereo%tags1
+   checks%tags2 = stereo%tags2
+   allocate (checks%images(cache_arrays%n_atom))
+   checks%images = 0
+   allocate (checks%checked(n_node))
+   do u = 1, n_node
+      allocate (checks%checked(u)%u(0))
+   end do
+
+   do a = 1, cache_arrays%n_atom
+      if (stereo%tags1(a) == 0) cycle
+
+      n_member = cache_arrays%adjcs1(a)%n_adj + 1
+      member_nodes(1) = fix_node(a)
+      member_nodes(2:n_member) = fix_node(cache_arrays%adjcs1(a)%list(:n_member-1))
+
+      deepest = member_nodes(1)
+      do i = 2, n_member
+         if (depth(member_nodes(i)) > depth(deepest)) deepest = member_nodes(i)
+      end do
+
+      ! Every member must be fixed on the path to the deepest one
+      on_path = .TRUE.
+      do i = 1, n_member
+         w = deepest
+         do while (depth(w) > depth(member_nodes(i)))
+            w = parent(w)
+         end do
+         if (w /= member_nodes(i)) on_path = .FALSE.
+      end do
+
+      if (on_path) then
+         checks%n_center = checks%n_center + 1
+         checks%checked(deepest)%u = [checks%checked(deepest)%u, a]
+      else
+         checks%n_unsupported = checks%n_unsupported + 1
+      end if
+   end do
+end subroutine
+
+function count_checked(checks, cache_arrays, node_idx) result(n_inverted)
+! Number of inverted centers among those checked at node node_idx, on the
+! images of the current path
+   type(stereo_checks_t), intent(in) :: checks
+   type(array_trees_t), intent(in) :: cache_arrays
+   integer(IK), intent(in) :: node_idx
+   integer(IK) :: n_inverted
+   integer(IK) :: i
+
+   n_inverted = 0
+   do i = 1, size(checks%checked(node_idx)%u)
+      if (is_inverted(checks%checked(node_idx)%u(i), cache_arrays%adjcs1, cache_arrays%adjcs2, &
+            checks%tags1, checks%tags2, checks%images)) n_inverted = n_inverted + 1
+   end do
+end function
+
+function count_checked_all(checks, cache_arrays, mapping1) result(n_inverted)
+! Number of inverted centers among all those the searches check, for a
+! complete mapping (e.g. one not found by a search, such as the greedy one)
+   type(stereo_checks_t), intent(in) :: checks
+   type(array_trees_t), intent(in) :: cache_arrays
+   integer(IK), dimension(:), intent(in) :: mapping1
+   integer(IK) :: n_inverted
+   integer(IK) :: u, i
+
+   n_inverted = 0
+   do u = 1, size(checks%checked)
+      do i = 1, size(checks%checked(u)%u)
+         if (is_inverted(checks%checked(u)%u(i), cache_arrays%adjcs1, cache_arrays%adjcs2, &
+               checks%tags1, checks%tags2, mapping1)) n_inverted = n_inverted + 1
+      end do
+   end do
+end function
 
 end module

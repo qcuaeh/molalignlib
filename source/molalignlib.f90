@@ -309,17 +309,18 @@ subroutine molalignlib_conformsd(                                   &
 !                    that invert no center, e.g. that never exchange two
 !                    hydrogens of a methyl or methylene group in a way that
 !                    an interpolation between the structures could only
-!                    follow through a planar geometry (assignment_stereo).
+!                    follow through a planar geometry (the tree is built
+!                    with nesting and the searches check the centers along
+!                    the path; see assignment_tree).
 !                    The few centers the search cannot resolve, and the
 !                    atoms paired after the search (dummy atoms, and
 !                    hydrogens with c_heavy_flag), are repaired afterwards
 !                    (pair_setup). With
 !                    c_align_flag the records are ranked by the number of
 !                    centers inverted, then by RMSD. Only used with
-!                    c_remap_flag. Incompatible with c_prune_flag.
+!                    c_remap_flag. Can be combined with c_prune_flag.
 !   c_prune_flag   : branch-and-bound pruning of the assignment search of
 !                    each orientation (assignment_pruned). Off by default.
-!                    Incompatible with c_keepstereo_flag.
 !   c_min_freq, c_max_trials : convergence frequency and maximum number of
 !                    random orientations of the stochastic search (>= 1).
 !   c_max_frags    : maximum number of molecular fragments (connected
@@ -365,8 +366,7 @@ subroutine molalignlib_conformsd(                                   &
 ! c_error_code values:
 ! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
 ! ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
-! or c_max_records less than 1), ERROR_INCOMPATIBLE_OPTIONS
-! (c_keepstereo_flag with c_prune_flag), ERROR_INVALID_ATOMIC_NUMBER,
+! or c_max_records less than 1), ERROR_INVALID_ATOMIC_NUMBER,
 ! ERROR_NO_COMPARED_ATOMS (a molecule with only dummy atoms, or only
 ! hydrogen and dummy atoms with c_heavy_flag),
 ! ERROR_NOT_ISOMERS, ERROR_INVALID_BOND_TYPE (a code
@@ -430,12 +430,6 @@ subroutine molalignlib_conformsd(                                   &
    ! Validate the count parameters before touching any output array
    if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_frags < 1 .or. c_max_records < 1) then
       c_error_code = ERROR_INVALID_BOUND
-      return
-   end if
-
-   ! The stereo search has no branch-and-bound version
-   if (c_keepstereo_flag .and. c_prune_flag) then
-      c_error_code = ERROR_INCOMPATIBLE_OPTIONS
       return
    end if
 

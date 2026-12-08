@@ -206,7 +206,6 @@ static const char *error_message(int error_code)
     case MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS:     return "Too many molecular fragments (see -maxfrags)";
     case MOLALIGNLIB_ERROR_INVALID_BOND_TYPE:      return "Invalid bond type";
     case MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE:    return "Bonds of undefined type cannot be compared (see -usebondtype)";
-    case MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS:   return "-keepstereo and -prune cannot be used together";
     default:                                    return "Unexpected error";
     }
 }

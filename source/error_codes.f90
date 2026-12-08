@@ -58,7 +58,9 @@ enum, bind(c)
    enumerator :: ERROR_INVALID_BOND_TYPE        = 9
    ! Bond of undefined type (UNDEFINED_BOND_TYPE) while bond types are used.
    enumerator :: ERROR_UNDEFINED_BOND_TYPE      = 10
-   ! Options that cannot be used together (pruning with stereo keeping).
+   ! Options that cannot be used together. No longer returned (pruning and
+   ! stereo keeping can now be combined); kept so that molalignlib.h keeps
+   ! its numbering.
    enumerator :: ERROR_INCOMPATIBLE_OPTIONS     = 11
    ! A molecule has no atom left to compare (only dummy atoms, or only
    ! hydrogen and dummy atoms with heavy_flag).

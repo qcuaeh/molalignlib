@@ -37,8 +37,9 @@ enum molalignlib_error_code {
     MOLALIGNLIB_ERROR_INVALID_BOND_TYPE        = 9,
     /* Bond of undefined type (code 1446) while bond types are used. */
     MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE      = 10,
-    /* Options that cannot be used together (keepstereo_flag with
-     * prune_flag). */
+    /* Options that cannot be used together. No longer returned
+     * (keepstereo_flag and prune_flag can now be combined); kept so that
+     * the other values do not change. */
     MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS     = 11,
     /* A molecule has no atom left to compare (only dummy atoms, or only
      * hydrogen and dummy atoms with heavy_flag). */
@@ -266,7 +267,7 @@ void molalignlib_atormsd(
  *                      be exchanged. With
  *                      align_flag the records are ranked by the number of
  *                      centers left inverted, then by RMSD. Only used with
- *                      remap_flag. Incompatible with prune_flag.
+ *                      remap_flag. Can be combined with prune_flag.
  * @param prune_flag    Branch-and-bound pruning of the assignment search
  *                      at each orientation of the random search: subtrees
  *                      that cannot beat the best assignment found so far
@@ -275,7 +276,6 @@ void molalignlib_atormsd(
  *                      unless -prune is given. Unrelated to the
  *                      tolerance-based prune_flag of
  *                      molalignlib_atormsd.
- *                      Incompatible with keepstereo_flag.
  * @param printstats_flag   Print optimisation statistics to stdout
  * @param printassigntree_flag Print the assignment tree and its combination
  *                      counts to stdout
@@ -335,8 +335,6 @@ void molalignlib_atormsd(
  *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
  *                            max_trials, max_frags or max_records less
  *                            than 1),
- *                            MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
- *                            (keepstereo_flag with prune_flag),
  *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS,
  *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,

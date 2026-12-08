@@ -285,7 +285,7 @@ subroutine fix_inverted_centers(types1, adjcs1, adjcs2, tags1, tags2, coords1, c
 ! of different centers are independent. n_left is the number of inverted
 ! centers left: those without such a pair (e.g. a tert-butyl carbon whose
 ! methyl groups are permuted oddly, which needs whole branches exchanged,
-! as assignment_stereo does within the search).
+! as the search does by nesting the coupled parts; see assignment_tree).
    integer(IK), dimension(:), intent(in) :: types1
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    integer(IK), dimension(:), intent(in) :: tags1, tags2

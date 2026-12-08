@@ -162,12 +162,6 @@ end select
 ! no effect with them
 if (rebond_flag) usebondtype_flag = .FALSE.
 
-! The stereo search has no branch-and-bound version
-if (keepstereo_flag .and. prune_flag) then
-   write (error_unit, '(A)') 'Options -keepstereo and -prune are incompatible'
-   stop
-end if
-
 ! Pad the smaller molecule, select the included atoms, collect their atom
 ! types and build their bond graphs. With -rebond, bonds are perceived from
 ! geometry instead of the files, with tolerance bond_tol (-bondtol,
@@ -285,7 +279,7 @@ subroutine print_usage()
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect molecule 2 (x -> -x) before comparison')
    call print_option('-keepstereo', 'Keep the handedness of sp3 centers (e.g. no swapped CH3/CH2 hydrogens)')
-   call print_option('-prune', 'Branch-and-bound pruning of the assignment search (not with -keepstereo)')
+   call print_option('-prune', 'Branch-and-bound pruning of the assignment search')
    call print_option('-minfreq N', 'Convergence threshold of the stochastic search (default: ' &
          // str(MIN_FREQ_CONFO_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &

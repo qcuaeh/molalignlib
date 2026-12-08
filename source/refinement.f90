@@ -62,6 +62,39 @@ private
 public refine_hna_partition
 public build_cache_arrays
 public delete_hna_chain
+public MAX_NEST_COMBINATIONS
+
+! Stereo nesting (build_cache_arrays with nest_tags; Alternative A of the
+! stereo design note). A tagged center of molecule 1 whose members (the
+! center and its neighbours) would be fixed in sibling subtrees is an open
+! center, which the plain search cannot check. With nesting, after the path
+! of a split part has been built (split_dependent_parts), every part that is
+! still a leaf in the candidate list being processed, or in a list that
+! encloses it, and that holds a member of a center with a member among the
+! atoms moved by that path, is added to the candidates of the path. It is
+! then built inside the subtree of the path instead of as its sibling; the
+! enclosing loops skip it because it is no longer a leaf. Applied at every
+! level, this puts the members of every center on one root-to-node path, so
+! the search only needs to check each center at the node that fixes its
+! last member (assignment_nested). A part nested here multiplies the
+! choices of its subtree by those of the path above it, so the product of
+! the sizes of the parts nested after one path is capped at
+! MAX_NEST_COMBINATIONS; parts beyond the cap stay siblings and their
+! centers are left to the post-search repair.
+integer(IK), parameter :: MAX_NEST_COMBINATIONS = 4096
+
+type :: nest_t
+   logical(LK) :: on = .FALSE.
+   ! Tags of molecule 1 (nonzero for centers)
+   integer(IK), dimension(:), allocatable :: tags1
+   ! Parts nested, and parts left as siblings by the cap
+   integer(IK) :: n_nested = 0, n_capped = 0
+end type
+
+! Pointer to a candidate list, for the stack of enclosing lists
+type :: list_ptr_t
+   type(part_list_t), pointer :: p => null()
+end type
 
 ! Builds of the assignment tree tried by build_cache_arrays before the
 ! graphs are reported not isomorphic. Graphs whose first build succeeds,
@@ -488,36 +521,49 @@ recursive subroutine split_dependent_parts(adjcs1, adjcs2, hna_chain, branch, br
 end subroutine
 
 recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, branch_parts, &
-      choices, error_code)
+      choices, error_code, nest, outer_lists)
 ! Build the subtrees of the independent parts in branch_parts (outer loop
 ! and recursion of Pseudocode S2). Each part that is still a leaf (not
 ! subdivided by earlier individualizations) starts a path of nodes below
 ! branch; the parts split along that path are then processed recursively
 ! below its deepest node. branch_parts is sorted by part size, so the
 ! smallest parts are individualized first.
+! With nest%on, parts coupled by a tagged center to the atoms moved by a
+! path are nested inside its subtree (see nest_t); outer_lists are the
+! candidate lists that enclose branch_parts, which may hold such parts.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(level_chain_t), pointer, intent(inout) :: hna_chain
    type(assignment_node_t), pointer, intent(inout) :: branch
-   type(part_list_t), intent(in) :: branch_parts
+   type(part_list_t), target, intent(in) :: branch_parts
    type(build_choices_t), intent(inout) :: choices
    integer(IK), intent(out) :: error_code
+   type(nest_t), intent(inout) :: nest
+   type(list_ptr_t), dimension(:), intent(in) :: outer_lists
    ! Local variables
-   type(part_list_t) :: new_branch_parts
+   type(part_list_t), target :: new_branch_parts
    type(assignment_node_t), pointer :: new_branch
    type(partref_node_t), pointer :: partref
+   type(list_ptr_t), dimension(size(outer_lists) + 1) :: lists
+   integer(IK), dimension(:), allocatable :: leaf_before
 
    error_code = SUCCESS
+
+   lists(:size(outer_lists)) = outer_lists
+   lists(size(lists))%p => branch_parts
 
    partref => branch_parts%first_partref
    do while (associated(partref))
       if (partref%part%n_child == 0) then
          new_branch => branch
+         if (nest%on) call leaf_parts_of_atoms(hna_chain, leaf_before)
          ! Candidate list for this subtree only: emptied once it is processed
          call split_dependent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
                partref%part, partref%part, choices, error_code)
          if (error_code == SUCCESS) then
+            if (nest%on) call nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, &
+                  new_branch_parts)
             call split_independent_parts(adjcs1, adjcs2, hna_chain, new_branch, new_branch_parts, &
-                  choices, error_code)
+                  choices, error_code, nest, lists)
          end if
          call clear_part_list(new_branch_parts)
          if (error_code /= SUCCESS) return
@@ -526,7 +572,120 @@ recursive subroutine split_independent_parts(adjcs1, adjcs2, hna_chain, branch, 
    end do
 end subroutine
 
-subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code)
+subroutine leaf_parts_of_atoms(hna_chain, leaf)
+! Index of the current (leaf) part of every atom of molecule 1: the parts of
+! the last level of hna_chain, which always form the whole partition
+   type(level_chain_t), pointer, intent(in) :: hna_chain
+   integer(IK), dimension(:), allocatable, intent(inout) :: leaf
+   type(partref_node_t), pointer :: partref
+   type(item_node_t), pointer :: item
+
+   if (.not. allocated(leaf)) allocate (leaf(hna_chain%n_atom1))
+   leaf = 0
+   partref => hna_chain%last_level%parts%first_partref
+   do while (associated(partref))
+      item => partref%part%first_item1
+      do while (associated(item))
+         leaf(item%idx) = partref%part%global_idx
+         item => item%next_item
+      end do
+      partref => partref%nextref
+   end do
+end subroutine
+
+subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_branch_parts)
+! Add to new_branch_parts (the candidates of the path just built) every part
+! that is still a leaf in lists and holds a member of a tagged center with a
+! member among the atoms the path moved (those whose part changed since
+! leaf_before), as long as the product of the sizes of the parts added stays
+! within MAX_NEST_COMBINATIONS (see nest_t)
+   type(adjc_t), dimension(:), intent(in) :: adjcs1
+   type(level_chain_t), pointer, intent(in) :: hna_chain
+   type(nest_t), intent(inout) :: nest
+   integer(IK), dimension(:), intent(in) :: leaf_before
+   type(list_ptr_t), dimension(:), intent(in) :: lists
+   type(part_list_t), intent(inout) :: new_branch_parts
+   ! Local variables
+   integer(IK), dimension(:), allocatable :: leaf_after
+   logical(LK), dimension(size(adjcs1)) :: marked
+   type(partref_node_t), pointer :: partref
+   type(partition_node_t), pointer :: part
+   integer(IK) :: a, j, l, product
+
+   call leaf_parts_of_atoms(hna_chain, leaf_after)
+
+   ! Centers with a member moved by the path
+   marked = .FALSE.
+   do a = 1, size(adjcs1)
+      if (leaf_after(a) == leaf_before(a)) cycle
+      if (nest%tags1(a) /= 0) marked(a) = .TRUE.
+      do j = 1, adjcs1(a)%n_adj
+         if (nest%tags1(adjcs1(a)%list(j)) /= 0) marked(adjcs1(a)%list(j)) = .TRUE.
+      end do
+   end do
+   if (.not. any(marked)) return
+
+   ! Leaf parts holding a member of one of them, innermost list first
+   product = 1
+   do l = size(lists), 1, -1
+      partref => lists(l)%p%first_partref
+      do while (associated(partref))
+         part => partref%part
+         if (part%n_child == 0) then
+            if (holds_member(part) .and. .not. in_list(new_branch_parts, part)) then
+               if (product*part%n_item1 > MAX_NEST_COMBINATIONS) then
+                  nest%n_capped = nest%n_capped + 1
+               else
+                  product = product*part%n_item1
+                  call add_branch_part(new_branch_parts, part)
+                  nest%n_nested = nest%n_nested + 1
+               end if
+            end if
+         end if
+         partref => partref%nextref
+      end do
+   end do
+
+contains
+
+   function holds_member(part) result(holds)
+   ! Whether part holds a marked center or a neighbour of one
+      type(partition_node_t), intent(in) :: part
+      logical(LK) :: holds
+      type(item_node_t), pointer :: item
+      integer(IK) :: q, k
+
+      holds = .TRUE.
+      item => part%first_item1
+      do while (associated(item))
+         q = item%idx
+         if (marked(q)) return
+         do k = 1, adjcs1(q)%n_adj
+            if (marked(adjcs1(q)%list(k))) return
+         end do
+         item => item%next_item
+      end do
+      holds = .FALSE.
+   end function
+
+   function in_list(list, part) result(found)
+      type(part_list_t), intent(in) :: list
+      type(partition_node_t), target, intent(in) :: part
+      logical(LK) :: found
+      type(partref_node_t), pointer :: ref
+
+      found = .TRUE.
+      ref => list%first_partref
+      do while (associated(ref))
+         if (associated(ref%part, part)) return
+         ref => ref%nextref
+      end do
+      found = .FALSE.
+   end function
+
+end subroutine
+
+subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code, nest_tags, n_nested, n_capped)
 ! Self-consistent HNA partition (build_schna_chain) and assignment tree
 ! (build_assignment_tree) of both molecules, in the array form used by the
 ! searches (assignment_tree and the search modules). The linked lists are
@@ -545,16 +704,27 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! that the graphs are not isomorphic. With USE_TOPOLOGY_CLASSES it starts
 ! from the atom types split by topological invariants (topology_classes),
 ! which are the same in isomorphic graphs.
+! With nest_tags (the stereo tags of molecule 1), parts coupled by a tagged
+! center are nested (see nest_t); n_nested and n_capped return how many
+! parts the last build nested and how many the cap left as siblings.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
+   integer(IK), dimension(:), intent(in), optional :: nest_tags
+   integer(IK), intent(out), optional :: n_nested, n_capped
    ! Local variables
    type(level_chain_t), pointer :: hna_chain
    type(partition_node_t), pointer :: hna_tree
    type(build_choices_t) :: choices
    type(partition_t) :: start_classes
+   type(nest_t) :: nest
    integer(IK) :: n_build, k
+
+   if (present(nest_tags)) then
+      nest%on = .TRUE.
+      nest%tags1 = nest_tags
+   end if
 
    if (USE_TOPOLOGY_CLASSES) then
       call split_by_topology(adjcs1, adjcs2, atomtypes, start_classes)
@@ -572,8 +742,10 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
       do n_build = 1, MAX_TREE_BUILDS
          choices%n_split = 0
          choices%failed_split = 0
+         nest%n_nested = 0
+         nest%n_capped = 0
          call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, choices, &
-               cache_arrays, error_code)
+               cache_arrays, error_code, nest)
          if (error_code /= ERROR_NOT_CONFORMERS) exit
          if (choices%failed_split == 0) exit
 
@@ -593,9 +765,11 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
    end if
 
    call delete_hna_chain(hna_chain, hna_tree)
+   if (present(n_nested)) n_nested = nest%n_nested
+   if (present(n_capped)) n_capped = nest%n_capped
 end subroutine
 
-subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arrays, error_code)
+subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arrays, error_code, nest)
 ! Build the assignment tree from the self-consistent HNA partition hna_level
 ! (Pseudocode S2) and store it, together with the partition tree and the
 ! adjacency lists, in the fixed-size arrays used by the searches. The
@@ -609,11 +783,13 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arra
    type(build_choices_t), intent(inout) :: choices
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
+   type(nest_t), intent(inout) :: nest
    ! Local variables
+   type(list_ptr_t), dimension(0) :: no_lists
    type(partition_node_t), pointer :: partition_tree
    type(assignment_node_t), pointer :: assignment_tree
    type(level_chain_t), pointer :: hna_chain
-   type(part_list_t) :: branch_parts
+   type(part_list_t), target :: branch_parts
    type(partition_node_t), pointer :: child_part
    type(level_t), pointer :: first_level
    type(partref_node_t), pointer :: partref
@@ -635,7 +811,7 @@ subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arra
    end do
 
    call split_independent_parts( adjcs1, adjcs2, hna_chain, assignment_tree, branch_parts, &
-         choices, error_code)
+         choices, error_code, nest, no_lists)
 
    if (error_code == SUCCESS) then
       ! Array representation for the searches

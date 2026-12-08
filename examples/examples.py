@@ -459,6 +459,10 @@ kept = mol0.conformsd(mol1, align=True, remap=True, rebond=True, keep_stereo=Tru
 print(f'Lowest RMSD:                  {plain.rmsd:.4f} Å')
 print(f'Lowest RMSD with keep_stereo: {kept.rmsd:.4f} Å')
 
+# Pruning (example 16) can be added; the mapping is the same
+pruned = mol0.conformsd(mol1, align=True, remap=True, rebond=True, keep_stereo=True, prune=True)
+print('Same mapping with prune=True:', np.array_equal(pruned.mapping, kept.mapping))
+
 # Lines of mol0 whose partner in mol1 differs between the two mappings (1-based)
 for j in np.flatnonzero(plain.mapping != kept.mapping):
     print(f'line {j + 1:2} ({mol0.symbols[j]}): atom {plain.mapping[j] + 1:2} of mol1 -> atom {kept.mapping[j] + 1:2}')
@@ -466,4 +470,4 @@ for j in np.flatnonzero(plain.mapping != kept.mapping):
 # %% [markdown]
 # The lines that change partner are hydrogens of a methyl group and of the CH₂ group bonded to it: in the lowest-RMSD mapping both groups are paired in orders that invert their carbons. (Several mappings related by the symmetry of butane give practically the same RMSD, so which methyl group it is may vary.) With `keep_stereo=True` the methyl group is only rotated, which a torsion can do, and `kept.apply_to(mol1)` can be interpolated with `mol0` without flattening any carbon.
 #
-# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. The atoms paired after the search (dummy atoms, and hydrogens with `heavy_only=True`) are kept consistent too.
+# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. The atoms paired after the search (dummy atoms, and hydrogens with `heavy_only=True`) are kept consistent too. `keep_stereo=True` can be combined with `prune=True`, which gives the same mapping and can be faster for large molecules.

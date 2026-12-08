@@ -18,8 +18,15 @@ module assignment_pruned
 ! Branch-and-bound variant of assignment_local (prune_flag): a greedy descent
 ! of the assignment tree gives an upper bound of the optimal distance, and a
 ! subtree is abandoned as soon as the distance accumulated so far plus a
-! lower bound of the rest reaches it. Not compatible with keepstereo_flag
-! (assignment_stereo).
+! lower bound of the rest reaches it.
+!
+! With stereo checks (keepstereo_flag, see assignment_tree) a cost is a
+! pair (inverted centers, distance) ranked lexicographically, as in
+! assignment_local. The pairs form an ordered group under componentwise
+! addition (a + c <= b + c whenever a <= b), so budgets are charged and
+! compared exactly as distances are; the lower bound of the rest is (0,
+! the distance bound), valid because inversions are never negative. The
+! greedy assignment is a valid budget once its inversions are counted.
 use parameters
 use permutation
 use euclidean
@@ -32,6 +39,14 @@ public assign_atoms_greedy
 public assign_atoms_local_pruned
 
 contains
+
+pure logical(LK) function cost_lt(inv_a, dist_a, inv_b, dist_b)
+! Whether (inv_a, dist_a) < (inv_b, dist_b) lexicographically
+   integer(IK), intent(in) :: inv_a, inv_b
+   real(RK), intent(in) :: dist_a, dist_b
+
+   cost_lt = inv_a < inv_b .or. (inv_a == inv_b .and. dist_a < dist_b)
+end function
 
 recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
       node_idx, greedy_map, feasible)
@@ -97,16 +112,22 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
    end do
 end subroutine
 
-subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist)
+subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist, checks, n_inverted)
 ! Greedy assignment (see recur_assign_atoms_greedy); mapdist is its sum of
 ! squared distances. If the greedy descent reaches a pair choice the tree
 ! cannot refine, mapping1 is all zeros and mapdist is huge, so that
 ! assign_atoms_local_pruned, which takes mapdist as its budget, prunes
 ! nothing and still finds the optimal assignment.
+! With checks, n_inverted is the number of checked centers it inverts (huge
+! with mapdist). The greedy choices need not pair the first atom of each
+! split part, so the fixing nodes of the checks do not apply: the centers
+! are counted on the complete mapping.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
    real(RK), intent(out) :: mapdist
+   type(stereo_checks_t), intent(in), optional :: checks
+   integer(IK), intent(out), optional :: n_inverted
    ! Local variables
    type(partmap_t) :: greedy_map
    logical(LK) :: feasible
@@ -123,12 +144,18 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
       allocate (mapping1(cache_arrays%n_atom))
       mapping1 = 0
       mapdist = huge(mapdist)
+      if (present(n_inverted)) n_inverted = huge(n_inverted)
       return
    end if
 
    mapdist = sqdistsum(greedy_map%subset(:greedy_map%n_assigned), greedy_map%mapping, coords1, coords2)
 
    call get_mapping(cache_arrays, greedy_map, mapping1)
+
+   if (present(n_inverted)) then
+      n_inverted = 0
+      if (present(checks)) n_inverted = count_checked_all(checks, cache_arrays, mapping1)
+   end if
 end subroutine
 
 function estimate_unassigned_lower_bound(coords1, coords2, cache_arrays, node_idx) result(lower_bound)
@@ -171,7 +198,7 @@ function estimate_unassigned_lower_bound(coords1, coords2, cache_arrays, node_id
 end function
 
 recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arrays, &
-         node_idx, total_budget, best_map, accumulated_dist, success)
+         node_idx, budget_inv, total_budget, best_map, accumulated_inv, accumulated_dist, success, checks)
 ! Branch-and-bound version of recur_assign_atoms_local. total_budget is an
 ! upper bound of the optimal total distance; a subtree is abandoned as soon
 ! as the distance accumulated so far plus a lower bound of the rest
@@ -179,15 +206,24 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
 ! cannot refine (see assignment_tree::assign_node_atoms) are skipped.
 ! success is false when no feasible assignment within the budget exists
 ! below this node; it is set on every path.
+! Costs are pairs (inverted centers, distance): the budget is (budget_inv,
+! total_budget) and the accumulated cost (accumulated_inv,
+! accumulated_dist); without checks every inversion count is 0 and this is
+! the plain distance search. With checks the pairs of each choice are on
+! checks%images while its subtree is searched (see assignment_local).
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), intent(in) :: node_idx
+   integer(IK), intent(in) :: budget_inv
    real(RK), intent(in) :: total_budget
    type(partmap_t), intent(inout) :: best_map
+   integer(IK), intent(inout) :: accumulated_inv
    real(RK), intent(inout) :: accumulated_dist
    logical(LK), intent(out) :: success
+   type(stereo_checks_t), intent(inout), optional :: checks
 
-   integer(IK) :: child_node_idx, split_part_idx, i, j
+   integer(IK) :: child_node_idx, split_part_idx, i, j, n_own
+   integer(IK) :: branch_inv, min_branch_inv, remaining_inv
    type(partmap_t) :: best_branch_map, branch_map
    real(RK) :: branch_dist, min_branch_dist
    logical(LK) :: branch_success, child_success, choice_feasible
@@ -198,11 +234,13 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
       return
    end if
 
+   remaining_inv = budget_inv - accumulated_inv
    remaining_budget = total_budget - accumulated_dist
 
-   ! Prune if even the lower bound exceeds the budget
+   ! Prune if even the lower bound, (0, lower_bound_estimate), reaches the
+   ! budget
    lower_bound_estimate = estimate_unassigned_lower_bound(coords1, coords2, cache_arrays, node_idx)
-   if (lower_bound_estimate >= remaining_budget) then
+   if (.not. cost_lt(0_IK, lower_bound_estimate, remaining_inv, remaining_budget)) then
       success = .FALSE.
       return
    end if
@@ -213,7 +251,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
 
    do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
       ! Budget exhausted by the previous children
-      if (remaining_budget < 0) then
+      if (cost_lt(remaining_inv, remaining_budget, 0_IK, 0.0_RK)) then
          success = .FALSE.
          return
       end if
@@ -221,6 +259,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
       child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
       split_part_idx = cache_arrays%nodes(child_node_idx)%split_part_idx
 
+      min_branch_inv = huge(min_branch_inv)
       min_branch_dist = huge(min_branch_dist)
       branch_success = .FALSE.
       best_branch_map%n_assigned = 0
@@ -236,15 +275,24 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
             cycle
          end if
 
-         ! Distance of the pairs fixed at this level
-         branch_dist = sqdistsum(branch_map%subset(:branch_map%n_assigned), branch_map%mapping, coords1, coords2)
+         ! Cost of the pairs fixed at this level, and of the centers they
+         ! complete
+         n_own = branch_map%n_assigned
+         branch_dist = sqdistsum(branch_map%subset(:n_own), branch_map%mapping, coords1, coords2)
+         branch_inv = 0
+         if (present(checks)) then
+            checks%images(branch_map%subset(:n_own)) = branch_map%mapping(branch_map%subset(:n_own))
+            branch_inv = count_checked(checks, cache_arrays, child_node_idx)
+         end if
 
          ! Explore the subtree only while within budget
-         if (branch_dist < remaining_budget) then
+         if (cost_lt(branch_inv, branch_dist, remaining_inv, remaining_budget)) then
             call recur_assign_atoms_local_pruned(coords1, coords2, cache_arrays, &
-                  child_node_idx, total_budget, branch_map, branch_dist, child_success)
+                  child_node_idx, budget_inv, total_budget, branch_map, branch_inv, branch_dist, &
+                  child_success, checks)
             if (child_success) then
-               if (branch_dist < min_branch_dist) then
+               if (cost_lt(branch_inv, branch_dist, min_branch_inv, min_branch_dist)) then
+                  min_branch_inv = branch_inv
                   min_branch_dist = branch_dist
                   best_branch_map%n_assigned = 0
                   call submap_merge(best_branch_map, branch_map)
@@ -253,6 +301,7 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
             end if
          end if
 
+         if (present(checks)) checks%images(branch_map%subset(:n_own)) = 0
          call clear_node_dirs(cache_arrays, child_node_idx)
       end do
 
@@ -264,39 +313,58 @@ recursive subroutine recur_assign_atoms_local_pruned(coords1, coords2, cache_arr
 
       ! Keep the best choice for this child and charge it to the budget
       call submap_merge(best_map, best_branch_map)
+      accumulated_inv = accumulated_inv + min_branch_inv
       accumulated_dist = accumulated_dist + min_branch_dist
+      remaining_inv = remaining_inv - min_branch_inv
       remaining_budget = remaining_budget - min_branch_dist
    end do
 
-   success = (remaining_budget >= 0)
+   success = .not. cost_lt(remaining_inv, remaining_budget, 0_IK, 0.0_RK)
 end subroutine
 
-subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, mapdist)
+subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, mapdist, checks, n_inverted)
 ! Optimal assignment at fixed orientation with branch-and-bound pruning. On
 ! entry mapdist is an upper bound of the optimal distance (from
 ! assign_atoms_greedy or a previous assignment); MAPDIST_TOL is added so the
 ! assignment that attains it is not pruned. On exit mapdist is the optimal
 ! sum of squared distances.
+! With checks, (n_inverted, mapdist) is on entry the cost of a feasible
+! assignment, ranked lexicographically, and on exit that of the assignment
+! that inverts the fewest checked centers and, among those, has the lowest
+! distance (see assignment_local).
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
    real(RK), intent(inout) :: mapdist
+   type(stereo_checks_t), intent(inout), optional :: checks
+   integer(IK), intent(inout), optional :: n_inverted
    ! Local variables
    real(RK) :: total_budget
+   integer(IK) :: budget_inv, total_inv
    type(partmap_t) :: best_map
    logical(LK) :: success
 
    total_budget = mapdist + MAPDIST_TOL
+   budget_inv = 0
+   if (present(checks)) budget_inv = n_inverted
 
    call submap_init(best_map, cache_arrays%n_atom)
 
-   ! Pairs already fixed by the self-consistent partition
+   ! Pairs already fixed by the self-consistent partition, and the centers
+   ! they complete
    call collect_leaf_assignments(cache_arrays, 1, best_map)
    mapdist = sqdistsum(best_map%subset(:best_map%n_assigned), best_map%mapping, coords1, coords2)
+   total_inv = 0
+   if (present(checks)) then
+      checks%images = 0
+      checks%images(best_map%subset(:best_map%n_assigned)) = best_map%mapping(best_map%subset(:best_map%n_assigned))
+      total_inv = count_checked(checks, cache_arrays, 1)
+   end if
 
    ! Search from the root node
-   call recur_assign_atoms_local_pruned(coords1, coords2, cache_arrays, 1, total_budget, &
-         best_map, mapdist, success)
+   call recur_assign_atoms_local_pruned(coords1, coords2, cache_arrays, 1, budget_inv, total_budget, &
+         best_map, total_inv, mapdist, success, checks)
+   if (present(checks)) n_inverted = total_inv
 
    ! Only fails if MAPDIST_TOL does not cover the rounding of the budget
    ! (the budget is the distance of a feasible assignment, or huge)
@@ -306,6 +374,7 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
    block
       integer(IK), dimension(:), allocatable :: check_mapping
       real(RK) :: check_dist
+      integer(IK) :: check_inv
       ! mapdist is accumulated branch by branch, separately from the pairs
       ! merged into best_map; both must describe the same assignment
       if (abs(mapdist - sqdistsum(best_map%subset(:best_map%n_assigned), best_map%mapping, &
@@ -315,7 +384,12 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
       ! An invalid lower bound (estimate_unassigned_lower_bound) would prune
       ! the optimum and return a worse assignment without failing; the
       ! unpruned search must reach the same distance
-      call assign_atoms_local(coords1, coords2, cache_arrays, check_mapping, check_dist)
+      if (present(checks)) then
+         call assign_atoms_local(coords1, coords2, cache_arrays, check_mapping, check_dist, checks, check_inv)
+         if (check_inv /= total_inv) error stop 'assign_atoms_local_pruned: pruning lost the fewest inversions'
+      else
+         call assign_atoms_local(coords1, coords2, cache_arrays, check_mapping, check_dist)
+      end if
       if (abs(mapdist - check_dist) > MAPDIST_TOL) then
          error stop 'assign_atoms_local_pruned: pruning lost the optimal assignment'
       end if

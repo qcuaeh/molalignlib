@@ -154,8 +154,9 @@ _ERROR_MESSAGES = {
        "code of any bond type label; only raised when usebondtype_flag=True).",
     MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE: "Bond of undefined type between compared atoms; it "
        "cannot be compared when usebondtype_flag=True.",
-    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options: keepstereo_flag (keep_stereo) "
-       "cannot be used with prune_flag (prune).",
+    # No longer returned by the library (keepstereo_flag and prune_flag can
+    # be combined); kept because molalignlib.h still defines the code
+    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options.",
     MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS: "A molecule has no atoms to compare (only dummy atoms, "
        "or only hydrogen and dummy atoms with heavy_flag=True).",
 }
@@ -446,13 +447,12 @@ def _conformsd(
         Keep the handedness of the sp3 centers (e.g. never exchange two
         hydrogens of a methyl group in a way that an interpolation could
         only follow through a planar CH3). Only used when ``remap_flag`` is
-        true. Incompatible with ``prune_flag``.
+        true. Can be combined with ``prune_flag``.
     prune_flag : bool, default False
         Branch-and-bound pruning of the assignment search at each
         orientation of the random search. The assignments are the same;
         only the speed differs. Unrelated to the ``prune_flag`` of
-        ``_atormsd``, which has a tolerance. Incompatible with
-        ``keepstereo_flag``.
+        ``_atormsd``, which has a tolerance.
     align_flag, remap_flag : bool, default False
         Optimally superpose molecule 2, and search the atom permutation
         that minimises the RMSD.
@@ -503,11 +503,6 @@ def _conformsd(
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
     _validate_counts(min_freq=min_freq, max_trials=max_trials,
                      max_frags=max_frags, max_records=max_records)
-
-    # The C function rejects this too (MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS);
-    # checking here gives the message before any buffer is allocated
-    if keepstereo_flag and prune_flag:
-        raise ValueError("keepstereo_flag cannot be used with prune_flag")
 
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
@@ -1350,14 +1345,11 @@ class Molecule(object):
 
         prune=True enables branch-and-bound pruning of the assignment search
         at each orientation of the random search. It gives the same
-        assignments, possibly faster. Unlike the prune option of atormsd
-        it has no tolerance. It cannot be combined with keep_stereo
-        (ValueError).
+        assignments, possibly faster, also with keep_stereo=True. Unlike
+        the prune option of atormsd it has no tolerance.
         """
 
         self._check_other(other)
-        if keep_stereo and prune:
-            raise ValueError("keep_stereo cannot be used with prune")
         bond_data1 = None if rebond else self._bond_data
         bond_data2 = None if rebond else other._bond_data
 

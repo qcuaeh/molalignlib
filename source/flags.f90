@@ -31,10 +31,10 @@ logical(LK) :: remap_flag
 logical(LK) :: printstats_flag
 logical(LK) :: printassigntree_flag
 ! Branch-and-bound pruning of the conformer assignment search (-prune; see
-! assignment_pruned). Off by default; incompatible with keepstereo_flag.
+! assignment_pruned). Off by default.
 logical(LK) :: prune_flag = .FALSE.
 ! Keep the handedness of sp3 centers in the atom mappings (-keepstereo;
-! see stereo_tags and assignment_stereo)
+! see stereo_tags, refinement::nest_t and assignment_tree)
 logical(LK) :: keepstereo_flag = .FALSE.
 
 end module
