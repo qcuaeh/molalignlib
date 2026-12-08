@@ -349,8 +349,9 @@ end subroutine
 subroutine untyped_adjcs(n_atom, bonds, adjcs)
 ! Adjacency lists of all n_atom atoms (full indices, padding included) with
 ! every bond of UNDEFINED_BOND_TYPE. Used to tag and repair the atoms
-! excluded from the search (hydrogens with heavy_flag), which only needs
-! connectivity; bond types to excluded atoms were never validated.
+! excluded from the search (dummy atoms, and hydrogens with heavy_flag),
+! which only needs connectivity; bond types to excluded atoms were never
+! validated.
    integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), intent(in) :: bonds
    type(adjc_t), dimension(:), allocatable, intent(out) :: adjcs

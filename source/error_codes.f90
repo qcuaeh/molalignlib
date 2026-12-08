@@ -33,6 +33,7 @@ public :: ERROR_INVALID_BOUND
 public :: ERROR_INVALID_BOND_TYPE
 public :: ERROR_UNDEFINED_BOND_TYPE
 public :: ERROR_INCOMPATIBLE_OPTIONS
+public :: ERROR_NO_COMPARED_ATOMS
 
 enum, bind(c)
    ! No error.
@@ -59,6 +60,9 @@ enum, bind(c)
    enumerator :: ERROR_UNDEFINED_BOND_TYPE      = 10
    ! Options that cannot be used together (pruning with stereo keeping).
    enumerator :: ERROR_INCOMPATIBLE_OPTIONS     = 11
+   ! A molecule has no atom left to compare (only dummy atoms, or only
+   ! hydrogen and dummy atoms with heavy_flag).
+   enumerator :: ERROR_NO_COMPARED_ATOMS        = 12
 end enum
 
 end module error_codes

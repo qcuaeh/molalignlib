@@ -33,6 +33,7 @@ public include_heavy_atoms
 public pad_atoms
 public complete_mapping
 public bonds_from_atoms
+public dummy_bonds
 public check_bondtypes
 public adjacency_from_bonds
 public is_valid_bondtype
@@ -59,22 +60,27 @@ end interface
 contains
 
 subroutine include_all_atoms(atoms, atomset)
-! Indices of all atoms. Pass only the real atoms (not the padding atoms).
+! Indices of all atoms except the dummy atoms (DUMMY_ELNUM), which are
+! never compared. Pass only the real atoms (not the padding atoms).
    type(atom_t), dimension(:), intent(inout) :: atoms
    integer(IK), dimension(:), allocatable, intent(out) :: atomset
    ! Local variables
-   integer(IK) :: atomidx
+   integer(IK) :: n_incl, atomidx
 
-   allocate (atomset(size(atoms)))
+   allocate (atomset(count(atoms%elnum /= DUMMY_ELNUM)))
 
+   n_incl = 0
    do atomidx = 1, size(atoms)
-      atomset(atomidx) = atomidx
+      if (atoms(atomidx)%elnum /= DUMMY_ELNUM) then
+         n_incl = n_incl + 1
+         atomset(n_incl) = atomidx
+      end if
    end do
 end subroutine
 
 subroutine include_heavy_atoms(atoms, atomset)
-! Indices of all heavy (non-hydrogen) atoms. Pass only the real atoms (not
-! the padding atoms).
+! Indices of all heavy (non-hydrogen) atoms; dummy atoms (DUMMY_ELNUM = 0)
+! are excluded as well. Pass only the real atoms (not the padding atoms).
    type(atom_t), dimension(:), intent(inout) :: atoms
    integer(IK), dimension(:), allocatable, intent(out) :: atomset
    ! Local variables
@@ -92,11 +98,13 @@ subroutine include_heavy_atoms(atoms, atomset)
 end subroutine
 
 subroutine pad_atoms(atoms, n_padding)
-! Append padding atoms (elnum = PADDING_ELNUM) until the molecule has
-! n_padding atoms. The original atoms keep their indices, so bond tables and
-! file line numbers stay valid. Padding atoms are recognised by index
-! (i > original size) everywhere else, and their elnum never indexes the
-! element tables.
+! Append padding atoms (elnum = PADDING_ELNUM, the dummy element number)
+! until the molecule has n_padding atoms. The original atoms keep their
+! indices, so bond tables and file line numbers stay valid. Padding atoms
+! are recognised by index (i > original size) everywhere else, and their
+! elnum never indexes the element tables. Real dummy atoms of the input
+! also have elnum DUMMY_ELNUM, but they are real atoms (i <= original size)
+! and may have bonds; padding atoms never have bonds.
    type(atom_t), dimension(:), allocatable, intent(inout) :: atoms
    integer(IK), intent(in) :: n_padding
    ! Local variables
@@ -164,12 +172,15 @@ subroutine complete_mapping(atomset1, atomset2, mapping1, atoms1, atoms2, &
 ! compact numbering of the included atoms: included atom i of molecule 1
 ! (atom atomset1(i)) maps to included atom mapping1(i) of molecule 2 (atom
 ! atomset2(mapping1(i))). Both molecules must already be padded to the same
-! size. Excluded atoms are paired in this order of preference:
+! size. Excluded atoms (dummy atoms, and hydrogens with heavy_flag) are
+! paired in this order of preference:
 !   1. Same element, bonded to the image of one of its included neighbours
-!      (e.g. an H follows its heavy atom), closest first.
+!      (e.g. an H or a dummy atom follows its heavy atom), closest first.
 !   2. Same element, closest remaining real atom.
 !   3. Whatever is left, in ascending index order. Because padding atoms are
 !      appended at the end, real atoms are used up before padding atoms.
+!      Padding atoms are dummy atoms, so a dummy atom of one molecule that
+!      has no counterpart in the other ends up paired with one.
 ! atoms, bonds and coords are full (padded) arrays; coords1 and coords2 must
 ! be in the same (aligned) frame.
    integer(IK), dimension(:), intent(in) :: atomset1, atomset2
@@ -297,8 +308,10 @@ end subroutine
 subroutine bonds_from_atoms(atoms, bonds)
 ! Bonds perceived from geometry: two atoms are bonded when their distance is
 ! below the sum of their covalent radii plus bond_tol. All bonds are
-! UNDEFINED_BOND_TYPE, since geometry gives no bond type. Pass only the real
-! atoms (not the padding atoms).
+! UNDEFINED_BOND_TYPE, since geometry gives no bond type. Dummy atoms
+! (DUMMY_ELNUM) have no covalent radius and get no bonds (see dummy_bonds to
+! keep those read from a file). Pass only the real atoms (not the padding
+! atoms).
    type(atom_t), dimension(:), intent(in) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
@@ -311,10 +324,18 @@ subroutine bonds_from_atoms(atoms, bonds)
    allocate (is_bonded(n_atom, n_atom))
    is_bonded = .FALSE.
 
-   atom_radii = covalent_radii(atoms%elnum)
+   ! Radii of the elements only: the element number of a dummy atom must
+   ! not index the element tables
+   allocate (atom_radii(n_atom))
+   atom_radii = 0.0_RK
+   do i = 1, n_atom
+      if (atoms(i)%elnum /= DUMMY_ELNUM) atom_radii(i) = covalent_radii(atoms(i)%elnum)
+   end do
 
    do i = 1, n_atom
+      if (atoms(i)%elnum == DUMMY_ELNUM) cycle
       do j = i + 1, n_atom
+         if (atoms(j)%elnum == DUMMY_ELNUM) cycle
          atom_dist = sqrt(sum((atoms(i)%coords - atoms(j)%coords)**2))
          is_bonded(i, j) = atom_dist < atom_radii(i) + atom_radii(j) + bond_tol
       end do
@@ -337,6 +358,25 @@ subroutine bonds_from_atoms(atoms, bonds)
 
    deallocate (is_bonded)
 end subroutine
+
+function dummy_bonds(atoms, bonds) result(dbonds)
+! The bonds of bonds with at least one dummy atom (DUMMY_ELNUM) of atoms at
+! an end. bonds_from_atoms never bonds dummy atoms, so these are the bonds
+! to keep from the input when the other bonds are perceived from geometry.
+   type(atom_t), dimension(:), intent(in) :: atoms
+   type(bond_t), dimension(:), intent(in) :: bonds
+   type(bond_t), dimension(:), allocatable :: dbonds
+   ! Local variables
+   logical(LK), dimension(:), allocatable :: is_dbond
+   integer(IK) :: i
+
+   allocate (is_dbond(size(bonds)))
+   do i = 1, size(bonds)
+      is_dbond(i) = atoms(bonds(i)%atomidx1)%elnum == DUMMY_ELNUM &
+            .or. atoms(bonds(i)%atomidx2)%elnum == DUMMY_ELNUM
+   end do
+   dbonds = pack(bonds, is_dbond)
+end function
 
 subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
 ! Check the bond types before adjacency_from_bonds. With usebondtype_flag

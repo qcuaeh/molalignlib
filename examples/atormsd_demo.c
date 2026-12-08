@@ -14,7 +14,7 @@
  * Run:
  *   ./atormsd_demo file1.xyz file2.xyz [options]
  *
- * Run it without arguments for the list of options. Each option sets the
+ * The options are parsed in main. Each option sets the
  * molalignlib_atormsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
@@ -33,7 +33,7 @@
 
 /* Symbols indexed by atomic number, as in the library: elements 1-103,
  * then the Lennard-Jones pseudo-element "LJ" (104). Entry 0 is the symbol
- * written for padding atoms. */
+ * of dummy atoms, padding atoms included. */
 static const char *symbols[] = {
     "X",
     "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne",
@@ -50,14 +50,26 @@ static const char *symbols[] = {
 };
 #define N_ELEMENT 104
 
-/* Atomic number of an element symbol (case-insensitive), or -1 */
+/* Atomic number of dummy atoms (e.g. lone pairs or centroids), symbol X or
+ * Du. The library keeps them but never compares them: they are paired
+ * after the search and follow the alignment (see "Dummy atoms" in
+ * molalignlib.h). */
+#define DUMMY_ATOMIC_NUMBER 0
+
+/* Whether two strings are equal, ignoring case */
+static bool same_symbol(const char *s, const char *t)
+{
+    while (*s && *t && tolower((unsigned char)*s) == tolower((unsigned char)*t)) s++, t++;
+    return !*s && !*t;
+}
+
+/* Atomic number of an element symbol (case-insensitive),
+ * DUMMY_ATOMIC_NUMBER for X and Du, or -1 */
 static int atomic_number(const char *symbol)
 {
-    for (int z = 1; z <= N_ELEMENT; z++) {
-        const char *s = symbols[z], *t = symbol;
-        while (*s && *t && tolower((unsigned char)*s) == tolower((unsigned char)*t)) s++, t++;
-        if (!*s && !*t) return z;
-    }
+    if (same_symbol(symbol, "X") || same_symbol(symbol, "Du")) return DUMMY_ATOMIC_NUMBER;
+    for (int z = 1; z <= N_ELEMENT; z++)
+        if (same_symbol(symbol, symbols[z])) return z;
     return -1;
 }
 
@@ -66,8 +78,9 @@ static int atomic_number(const char *symbol)
 /* Read an XYZ file into the flat arrays molalignlib_atormsd takes:
  *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2)
  *   coords:    [x0, y0, z0, x1, ...]                  (n_atom*3)
- * An atom name is an element symbol optionally followed by digits, the
- * label (e.g. "C2"; 0 without digits), used with -useatomlabel.
+ * An atom name is an element symbol (X or Du for a dummy atom) optionally
+ * followed by digits, the label (e.g. "C2"; 0 without digits), used with
+ * -useatomlabel.
  * Returns 0 on success; the caller frees both arrays. */
 static int read_xyz(const char *path, int *n_atom, int **atom_data, double **coords)
 {
@@ -119,7 +132,8 @@ fail:
 
 /* Write one XYZ frame of cluster 2 reordered and transformed onto cluster 1.
  * Line i holds atom mapping[i] (0-based) of cluster 2; indices >= n_atom
- * are padding atoms (only with -heavy), written as "X" at the origin. The
+ * are padding atoms, written as "X" at the origin. Dummy atoms are
+ * written as "X" too. The
  * transform is a row-major 4x4 matrix: p_out = R*p_in + t. */
 static void write_xyz(int n_padding, int n_atom, const int *atom_data, const double *coords,
                       const int *mapping, const double *transform, double rmsd)
@@ -140,33 +154,12 @@ static void write_xyz(int n_padding, int n_atom, const int *atom_data, const dou
 
 /* ---- Program ---- */
 
-static void print_usage(const char *prog)
-{
-    fprintf(stderr,
-        "Usage: %s file1.xyz file2.xyz [options]\n\n"
-        "Calculate the RMSD between two atom clusters with molalignlib_atormsd.\n\n"
-        "Options:\n"
-        "  -align         Align cluster 2 onto cluster 1\n"
-        "  -remap         Find the atom permutation that minimises the RMSD\n"
-        "  -heavy         Ignore hydrogen atoms\n"
-        "  -massweight    Use mass-weighted coordinates\n"
-        "  -mirror        Reflect cluster 2 (x -> -x) before comparison\n"
-        "  -useatomlabel  Only match atoms with the same label (e.g. C1, C2)\n"
-        "  -prune TOL     Prune atom pairings with tolerance TOL (Angstrom)\n"
-        "  -minfreq N     Stop once the best solution is found N times (default: 10)\n"
-        "  -maxtrials N   Stop after at most N random orientations (default: 10000)\n"
-        "  -maxrecords N  Return up to N ranked solutions (default: 1)\n"
-        "  -printstats    Print search statistics (with -align -remap)\n"
-        "  -random        Seed the random-number generator from the clock\n"
-        "  -coords        Write cluster 2, reordered and transformed, as XYZ\n",
-        prog);
-}
-
 static const char *error_message(int error_code)
 {
     switch (error_code) {
     case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials and -maxrecords must be at least 1";
     case MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
+    case MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS:      return "A cluster has no atoms to compare (only dummy atoms, or hydrogens with -heavy)";
     case MOLALIGNLIB_ERROR_NOT_ISOMERS:            return "The clusters have different atoms";
     case MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
     case MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED:      return "Assignment failed (pruning tolerance might be too tight)";
@@ -185,8 +178,6 @@ int main(int argc, char **argv)
     bool coords_out = false;
     const char *paths[2];
     int n_path = 0;
-
-    if (argc < 2) { print_usage(argv[0]); return 0; }
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -217,9 +208,9 @@ int main(int argc, char **argv)
     if (read_xyz(paths[1], &n_atom2, &atom_data2, &coords2)) return 1;
 
     /* Output buffers for up to max_records records. Each permutation has
-     * n_padding = max(n_atom1, n_atom2) entries: with -heavy the clusters
-     * may have different numbers of hydrogens, and the smaller one is then
-     * padded with padding atoms. */
+     * n_padding = max(n_atom1, n_atom2) entries: the clusters may have
+     * different numbers of dummy atoms, or of hydrogens with -heavy, and the
+     * smaller one is then padded with padding atoms. */
     int n_padding = n_atom1 > n_atom2 ? n_atom1 : n_atom2;
     double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
     int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));

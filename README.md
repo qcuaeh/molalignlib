@@ -109,7 +109,7 @@ Command-line Programs
 
 Both programs share these conventions:
 
-- **Input:** XYZ, MOL, SDF and Mol2 files, selected by the lowercase file extension (`.xyz`, `.mol`, `.sdf`, `.mol2`). Only the first structure of each file is read. Dummy atoms (symbol `X`, or SYBYL type `Du`) are skipped together with their bonds. A path that is just a format name, with no base name (`xyz`, `sdf`, ...), reads that structure from standard input instead, e.g. `atormsd xyz mol2.xyz -align -remap < mol1.xyz`.
+- **Input:** XYZ, MOL, SDF and Mol2 files, selected by the lowercase file extension (`.xyz`, `.mol`, `.sdf`, `.mol2`). Only the first structure of each file is read. Dummy atoms (symbol `X` or `Du`, or SYBYL type `Du`) are kept, with their bonds, but never compared (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)). A path that is just a format name, with no base name (`xyz`, `sdf`, ...), reads that structure from standard input instead, e.g. `atormsd xyz mol2.xyz -align -remap < mol1.xyz`.
 - **Usage:** run either program without arguments to print its usage and the list of options.
 - **Options** may appear before or after the file paths and are case-insensitive. Integer arguments must be at least 1, and option arguments may not start with `-`.
 - **Output:** one line per record with the RMSD (Å, six decimal places). With `-printmapping` it is followed by the atom permutation that maps file 2 onto file 1: a comma-separated list of 1-based indices, where entry *i* is the atom of file 2 placed on line *i* of file 1 (the identity without `-remap`).
@@ -219,7 +219,7 @@ A bond type is a short, case-insensitive label with no intrinsic meaning. With `
 - a letter followed by a letter or a digit (e.g. `ar`, `am`);
 - a digit, one of the separators `/ : - . ,`, and a digit (e.g. `3/2`).
 
-The file readers translate each format's bond types into labels (see `source/file_reading.f90`). Bonds whose type is unknown, and all bonds derived with `-rebond`, are of undefined type and cannot be compared, so with `-usebondtype` they are an error.
+The file readers translate each format's bond types into labels (see `source/file_reading.f90`). Bonds whose type is unknown (including Mol2 `du` dummy bonds), and all bonds derived with `-rebond`, are of undefined type and cannot be compared, so with `-usebondtype` they are an error.
 
 
 C Bindings
@@ -240,11 +240,11 @@ ifx -nofor-main program.o -o program -L build/source -lmolalignlib
 
 ### Inputs and outputs
 
-- **Atom data:** a flat `int` array of length `n_atom*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`). There is no dummy element, so leave dummy atoms out. `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
+- **Atom data:** a flat `int` array of length `n_atom*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`), or 0 for a dummy atom, which is kept but never compared (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)). `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
 - **Coordinates:** a flat `double` array of length `n_atom*3`, row-major: `[x_0, y_0, z_0, x_1, ...]`.
 - **Records:** with `max_records > 1`, up to that many ranked solutions are returned (best first); `n_record` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_records` records.
 - **`rmsd_list`:** `max_records` RMSD values (Å).
-- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes can only differ with `heavy_flag` (see [Hydrogens and padding atoms](#hydrogens-and-padding-atoms)).
+- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes differ when the molecules have different numbers of dummy atoms, or of hydrogens with `heavy_flag` (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)).
 - **`transform_list`:** `max_records*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
 
 ### molalignlib_atormsd
@@ -370,7 +370,7 @@ int main(void)
 
 ### Demo programs
 
-`examples/atormsd_demo.c` is a minimal program built on `molalignlib_atormsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`), and running it without arguments lists them.
+`examples/atormsd_demo.c` is a minimal program built on `molalignlib_atormsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. Dummy atoms (`X` or `Du`) are passed with atomic number 0. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`).
 
 `examples/conformsd_demo.c` does the same with `molalignlib_conformsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-keepstereo`, `-prune`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
 
@@ -422,7 +422,7 @@ from molalignlib import Molecule, read_frames
 
 #### Construction
 
-Files are read with chemfiles, so any format it supports can be used (XYZ, SDF/MOL, MOL2, PDB, ...). Bonds are read when the format has them, and dummy atoms are skipped.
+Files are read with chemfiles, so any format it supports can be used (XYZ, SDF/MOL, MOL2, PDB, ...). Bonds are read when the format has them. Dummy atoms (`X`, `Du`, and Mol2 atoms whose SYBYL type chemfiles cannot read, such as `Du`) are kept with atomic number 0 (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)).
 
 ```python
 import numpy as np
@@ -478,11 +478,11 @@ Bonds read from files get their labels from the bond orders reported by chemfile
 
 #### Element helpers
 
-The module also exports the element table it shares with the library: `ATOMIC_SYMBOLS` (indexed by atomic number; entry 104 is `LJ`, entry 0 is `X`, the symbol of padding atoms), `PADDING_ATOMIC_NUMBER` (0), `symbol_to_atomic_number("fe")` (26; case-insensitive, `ValueError` for unknown symbols and for `X`) and `atomic_number_to_symbol(26)` (`"Fe"`).
+The module also exports the element table it shares with the library: `ATOMIC_SYMBOLS` (indexed by atomic number; entry 104 is `LJ`, entry 0 is `X`, the symbol of dummy and padding atoms), `DUMMY_ATOMIC_NUMBER` and `PADDING_ATOMIC_NUMBER` (both 0), `symbol_to_atomic_number("fe")` (26; case-insensitive, 0 for `X` and `Du`, `ValueError` for unknown symbols) and `atomic_number_to_symbol(26)` (`"Fe"`).
 
 #### Writing output
 
-`write()` uses chemfiles and infers the format from the file extension. Connectivity is written when the molecule has bonds and the format supports it (e.g. SDF, MOL2); bond *types* are not written.
+`write()` uses chemfiles and infers the format from the file extension. Connectivity is written when the molecule has bonds and the format supports it (e.g. SDF, MOL2); bond *types* are not written. Dummy atoms are written with their symbol, and with the SYBYL type `Du` in MOL2 files.
 
 ```python
 mol.write("output.sdf", comment="my molecule")
@@ -557,7 +557,7 @@ result = mol0.conformsd(mol1, align=True, remap=True, rebond=True)
 | **keep_stereo** | `bool` | `False` | Keep the handedness of sp3 centers (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
 | **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `atormsd`, it has no tolerance |
 
-In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), `keep_stereo=True` with `prune=True` (`conformsd`), and any error reported by the library (e.g. molecules that are not isomers, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
+In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), `keep_stereo=True` with `prune=True` (`conformsd`), and any error reported by the library (e.g. molecules that are not isomers, a molecule with no atoms to compare, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
 
 ### RMSDResult
 
@@ -617,19 +617,21 @@ The default `-minfreq` of 100 reproduced the reference assignments on the full C
 
 The bond graph says nothing about handedness, so the lowest-RMSD mapping may exchange two topologically equivalent atoms in a way that inverts the sp3 center they are bonded to: e.g. the two hydrogens of a CH₂ group or two of a CH₃ group. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten that center, which gives unstable or meaningless paths. This happens when a group ends up rotated far from its position in the other structure, e.g. between the anti and syn conformers of butane (see the [examples notebook](examples/examples.ipynb)).
 
-With `-keepstereo` (`keepstereo_flag`, `keep_stereo=True`), the handedness of every center with four bonds is read once from the coordinates, as the sign of the volume spanned by its bond directions taken in the order of its bond list (centers that are close to planar are not constrained). A mapping keeps a center when that sign, times the parity of the permutation of its neighbours, is the same in both molecules, which the searches check with integers only. The assignment search then minimises first the number of inverted centers and then the RMSD: each subtree of the assignment tree reports its best assignment for each parity of the centers it shares with other subtrees, so the decomposition into a sum of branch possibilities is kept. The few centers the search cannot resolve, and the hydrogens paired after the search with `-heavy`, are repaired afterwards where two equivalent terminal atoms can be exchanged. With `-align`, records are ranked by the number of centers left inverted, then by RMSD, so the RMSD can be higher than without the option. Branch-and-bound pruning (`-prune`) is not available with it. Centers with three bonds (e.g. amine nitrogens, which invert easily) are not constrained.
+With `-keepstereo` (`keepstereo_flag`, `keep_stereo=True`), the handedness of every center with four bonds is read once from the coordinates, as the sign of the volume spanned by its bond directions taken in the order of its bond list (centers that are close to planar are not constrained). A mapping keeps a center when that sign, times the parity of the permutation of its neighbours, is the same in both molecules, which the searches check with integers only. The assignment search then minimises first the number of inverted centers and then the RMSD: each subtree of the assignment tree reports its best assignment for each parity of the centers it shares with other subtrees, so the decomposition into a sum of branch possibilities is kept. The few centers the search cannot resolve, and the atoms paired after the search (dummy atoms, and hydrogens with `-heavy`), are repaired afterwards where two equivalent terminal atoms can be exchanged. With `-align`, records are ranked by the number of centers left inverted, then by RMSD, so the RMSD can be higher than without the option. Branch-and-bound pruning (`-prune`) is not available with it. Centers with three bonds (e.g. amine nitrogens, which invert easily) are not constrained.
 
 ### Pruning (atormsd)
 
 With `-prune TOL`, two atoms are never paired if their sorted distances to the atoms of some atom type differ by more than 2√3 × *TOL* Å. A tolerance that is too tight can make the assignment fail.
 
-### Hydrogens and padding atoms
+### Hydrogens, dummy atoms and padding atoms
 
-With `-heavy`, the two molecules may have different numbers of hydrogens. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atom1, n_atom2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. Hydrogens are not part of the RMSD and are paired afterwards with atoms of the same element: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded heavy atom first, then by distance, and finally with whatever atoms are left. The cluster comparison of the C and Python bindings pairs them by distance only. With `-coords`, padding atoms are written as dummy atoms `X` placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atom1, n_atom2)` atoms; the C demo program does the same with `-coords`. In Python, `RMSDResult.apply_to` fills missing lines with padding atoms (`"X"`), which can be written but not compared.
+Dummy atoms (atomic number 0, symbol `X`; e.g. lone pairs or centroids) are never compared, and with `-heavy` neither are hydrogens. These excluded atoms take no part in the search, the RMSD, the superposition, the bond graph or the fragment count, so the two molecules may have different numbers of them. The smaller one is padded with padding atoms appended after its real atoms, so every permutation has `max(n_atom1, n_atom2)` entries; indices beyond the real atoms of molecule 2 denote padding atoms. The excluded atoms are paired afterwards with atoms of the same element, so they follow the alignment: in conformsd (and in the atormsd program when the files have bonds) following the image of their bonded neighbour first, then by distance, and finally with whatever atoms are left. The cluster comparison of the C and Python bindings pairs them by distance only. `-rebond` never bonds dummy atoms; their bonds from the file are kept. A molecule with nothing left to compare (only dummy atoms, or only hydrogen and dummy atoms with `-heavy`) gives an error (`MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS`).
+
+Padding atoms are dummy atoms too. With `-coords`, dummy atoms, padding atoms included, are written as `X` (SYBYL type `Du` in Mol2 files) with their bonds; padding atoms are placed at the origin (moved with molecule 2 when they pad it), so the written structure always has `max(n_atom1, n_atom2)` atoms and can be read back with its dummy atoms. The C demo programs read dummy atoms too, and with `-coords` write them, and padding atoms, as `X` in XYZ format. In Python, `RMSDResult.apply_to` carries dummy atoms along and fills missing lines with padding atoms (`"X"`).
 
 ### Molecular fragments
 
-A molecular fragment is a connected component of the bond graph of the compared atoms (after `-heavy` exclusions); an atom without bonds is a fragment of its own. With the default of 1, each molecule must be a single connected structure. Raise the limit to compare complexes or salts. Each extra molecule adds a level to the assignment tree, so the number of combinations grows factorially with the number of solvent molecules, and explicitly solvated systems of realistic size can become prohibitively slow.
+A molecular fragment is a connected component of the bond graph of the compared atoms (without dummy atoms and `-heavy` exclusions); an atom without bonds is a fragment of its own. With the default of 1, each molecule must be a single connected structure. Raise the limit to compare complexes or salts. Each extra molecule adds a level to the assignment tree, so the number of combinations grows factorially with the number of solvent molecules, and explicitly solvated systems of realistic size can become prohibitively slow.
 
 
 Citing

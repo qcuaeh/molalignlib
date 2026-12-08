@@ -15,9 +15,9 @@ Classes
 Molecule
     A set of atoms with 3-D coordinates and an optional bond table. The same
     object can be compared in two ways, one method per algorithm of the
-    library. In both, the molecule the method is called on (self) is the
-    reference: it stays fixed, and the other one is aligned and reordered
-    onto it.
+    library. In all of them, the molecule the method is called on (self) is
+    the reference: it stays fixed, and the other one is aligned and
+    reordered onto it.
 
     atormsd(other, ...)
         Unstructured comparison. Bonds are ignored and atoms are matched
@@ -39,15 +39,28 @@ the library compares the codes literally. The blank label "" stands for the
 undefined type, which cannot be compared. Bonds read from files get labels
 translated from the bond orders of the file (see _extract_frame_data).
 
+Dummy atoms
+-----------
+Dummy atoms (symbol "X" or "Du", element number DUMMY_ATOMIC_NUMBER = 0),
+such as lone pairs or centroids, are kept, with their bonds, but never
+compared: like the hydrogens with heavy_only=True they take no part in the
+search, the RMSD or the superposition, and are paired afterwards (bonded to
+the image of a compared neighbour first, then by distance), so they follow
+the alignment and RMSDResult.apply_to carries them along. Their numbers may
+differ between the two molecules; the padding atoms that then fill the
+mapping are dummy atoms too. A molecule with nothing but dummy atoms (or
+hydrogen and dummy atoms with heavy_only=True) cannot be compared.
+
 Bond perception
 ---------------
 With rebond=True the bonds are perceived from geometry: two atoms are
 bonded when closer than the sum of their covalent radii plus bond_tol
 (Angstrom), which defaults to BOND_TOL_DEFAULT, the same default as the
--rebond option of the command-line programs.
+-rebond option of the command-line programs. Dummy atoms are never bonded
+from geometry: the bonds given for them are kept.
 
 RMSDResult
-    Return value of both methods. By default (max_records not given) only
+    Return value of the comparison methods. By default (max_records not given) only
     the single best solution is computed and returned as one RMSDResult.
     When max_records is given explicitly, a list of up to max_records
     RMSDResult objects is returned instead, best first (even when
@@ -88,6 +101,7 @@ cdef extern from "molalignlib.h":
     enum: MOLALIGNLIB_ERROR_INVALID_BOND_TYPE
     enum: MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE
     enum: MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
+    enum: MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS
 
     void molalignlib_atormsd(
         int n_atom1, const int *atom_data1, const double *coords1,
@@ -124,7 +138,7 @@ BOND_TOL_DEFAULT = 0.4
 # return a subset of them (see molalignlib.h); codes that a function never
 # returns are simply never looked up for it.
 _ERROR_MESSAGES = {
-    MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER: "Atomic number out of range (valid: 1 to 104; there is no dummy element).",
+    MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER: "Atomic number out of range (valid: 1 to 104, or 0 for a dummy atom).",
     MOLALIGNLIB_ERROR_NOT_ISOMERS: "Molecules are not isomers (different atom counts or compositions).",
     MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH: "Atom type mismatch between the two molecules.",
     MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS: "One or both molecules have more molecular fragments "
@@ -142,6 +156,8 @@ _ERROR_MESSAGES = {
        "cannot be compared when usebondtype_flag=True.",
     MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options: keepstereo_flag (keep_stereo) "
        "cannot be used with prune_flag (prune).",
+    MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS: "A molecule has no atoms to compare (only dummy atoms, "
+       "or only hydrogen and dummy atoms with heavy_flag=True).",
 }
 
 # Bond array passed when no bonds are given (bond_data=None)
@@ -275,7 +291,7 @@ def _atormsd(
     ----------
     atom_data1, atom_data2 : int32 array, shape (n, 2)
         ``[[atomic_number, label], ...]`` for each molecule; atomic numbers
-        1 to 104 (there is no dummy element).
+        1 to 104, or 0 for a dummy atom (kept and paired, never compared).
     coords1, coords2 : float64 array, shape (n, 3)
         Cartesian coordinates in Angstrom.
     min_freq, max_trials : int
@@ -301,7 +317,9 @@ def _atormsd(
         ``j`` of cluster 1. The smaller cluster is padded with padding atoms
         appended after its real atoms: values ``>= n_atom2`` denote padding
         atoms of cluster 2, and entries ``j >= n_atom1`` hold the extra atoms
-        of cluster 2. Sizes can only differ when ``heavy_flag=True``.
+        of cluster 2. Sizes differ when the numbers of dummy atoms, or of
+        hydrogens with ``heavy_flag=True``, differ; padding atoms are dummy
+        atoms.
     transform : float64 ndarray, shape (n_record, 4, 4)
         Homogeneous matrices mapping the input coordinates of molecule 2 to
         the molecule-1 frame. With ``mirror_flag=True`` the 3x3 block
@@ -406,7 +424,7 @@ def _conformsd(
     ----------
     atom_data1, atom_data2 : int32 array, shape (n, 2)
         ``[[atomic_number, label], ...]`` for each molecule; atomic numbers
-        1 to 104 (there is no dummy element).
+        1 to 104, or 0 for a dummy atom (kept and paired, never compared).
     coords1, coords2 : float64 array, shape (n, 3)
         Cartesian coordinates in Angstrom.
     bond_data1, bond_data2 : int32 array, shape (b, 3), or None
@@ -449,8 +467,8 @@ def _conformsd(
         Maximum number of random orientations (>= 1).
     max_frags : int, default 1
         Maximum number of molecular fragments (connected components of the
-        bond graph of the compared atoms, i.e. after ``heavy_flag``
-        exclusions) allowed in each molecule (>= 1). An atom without bonds
+        bond graph of the compared atoms, i.e. without the dummy atoms and
+        the ``heavy_flag`` exclusions) allowed in each molecule (>= 1). An atom without bonds
         is a fragment of its own, so a molecule without bonds has as many
         fragments as atoms. Exceeding it raises ValueError.
     max_records : int, default 1
@@ -470,7 +488,9 @@ def _conformsd(
         ``j`` of molecule 1. The smaller molecule is padded with padding
         atoms appended after its real atoms: values ``>= n_atom2`` denote
         padding atoms of molecule 2, and entries ``j >= n_atom1`` hold the extra
-        atoms of molecule 2. Sizes can only differ when ``heavy_flag=True``.
+        atoms of molecule 2. Sizes differ when the numbers of dummy atoms,
+        or of hydrogens with ``heavy_flag=True``, differ; padding atoms are
+        dummy atoms.
     transform : float64 ndarray, shape (n_record, 4, 4)
         Homogeneous matrices mapping the input coordinates of molecule 2 to
         the molecule-1 frame. With ``mirror_flag=True`` the 3x3 block
@@ -561,6 +581,7 @@ def _conformsd(
 
 __all__ = [
     "ATOMIC_SYMBOLS",
+    "DUMMY_ATOMIC_NUMBER",
     "PADDING_ATOMIC_NUMBER",
     "BOND_TOL_DEFAULT",
     "symbol_to_atomic_number",
@@ -578,9 +599,8 @@ __all__ = [
 #
 # Mirrors atomic_symbols(1:n_elem) in chemdata.f90, so index i is element
 # number i of the Fortran core; entry 104 ("LJ") is the Lennard-Jones
-# placeholder. Entry 0 ("X") is not an element: there is no dummy element,
-# and "X" is only the symbol given to padding atoms (see
-# PADDING_ATOMIC_NUMBER).
+# placeholder. Entry 0 ("X") is not an element: it is the dummy atom (see
+# DUMMY_ATOMIC_NUMBER), also used for padding atoms.
 # ---------------------------------------------------------------------------
 
 ATOMIC_SYMBOLS = (
@@ -598,15 +618,17 @@ ATOMIC_SYMBOLS = (
     "Md", "No", "Lr", "LJ",
 )
 
-# Number given to the padding atoms ("X") that RMSDResult.apply_to appends,
-# as the Fortran core does (PADDING_ELNUM). It is not an element: the
-# library rejects it, so molecules with padding atoms can be written but
-# not compared.
-PADDING_ATOMIC_NUMBER = 0
+# Element number of dummy atoms ("X", "Du"), as in the Fortran core
+# (DUMMY_ELNUM). It is not an element: dummy atoms are kept, and paired
+# after the comparison, but never compared.
+DUMMY_ATOMIC_NUMBER = 0
 
-# Symbols of dummy atoms in files. They are not elements, so the readers
-# drop them, together with their bonds.
-_DUMMY_SYMBOLS = {"X", "DU"}
+# Number given to the padding atoms ("X") that RMSDResult.apply_to appends,
+# as the Fortran core does (PADDING_ELNUM). Padding atoms are dummy atoms.
+PADDING_ATOMIC_NUMBER = DUMMY_ATOMIC_NUMBER
+
+# Symbols of dummy atoms (uppercase). The first one is the symbol written.
+_DUMMY_SYMBOLS = ("X", "DU")
 
 # Case-insensitive symbol -> element number lookup (elements only).
 _SYMBOL_TO_NUMBER = {sym.upper(): i for i, sym in enumerate(ATOMIC_SYMBOLS) if i > 0}
@@ -618,11 +640,13 @@ _LAST_REAL_ELEMENT = _SYMBOL_TO_NUMBER["LR"]
 
 def symbol_to_atomic_number(symbol):
     """
-    Look up the atomic number (1 to 104) of an element symbol
-    (case-insensitive). Raises ValueError for anything else, including
-    the dummy symbol "X".
+    Look up the atomic number (1 to 104) of an element symbol, or
+    DUMMY_ATOMIC_NUMBER (0) for the dummy symbols "X" and "Du"
+    (case-insensitive). Raises ValueError for anything else.
     """
     key = symbol.strip().upper()
+    if key in _DUMMY_SYMBOLS:
+        return DUMMY_ATOMIC_NUMBER
     try:
         return _SYMBOL_TO_NUMBER[key]
     except KeyError:
@@ -631,7 +655,7 @@ def symbol_to_atomic_number(symbol):
 
 def atomic_number_to_symbol(number):
     """
-    Element symbol of an element number, "X" for PADDING_ATOMIC_NUMBER, or
+    Element symbol of an element number, "X" for DUMMY_ATOMIC_NUMBER, or
     the number as a string if unknown.
     """
     number = int(number)
@@ -742,8 +766,9 @@ class RMSDResult(object):
         """0-based index array mapping other's atoms onto self's atoms.
 
         Entry j is the atom of `other` placed on line j of `self`. Its length
-        is max(len(self), len(other)); the two differ only with
-        heavy_only=True. Values >= len(other) denote padding atoms that
+        is max(len(self), len(other)); the two differ when the numbers of
+        dummy atoms, or of hydrogens with heavy_only=True, differ. Values
+        >= len(other) denote padding atoms (dummy atoms) that
         pad `other`; entries j >= len(self) hold the extra atoms of `other`.
         """
         self.transform = transform
@@ -760,11 +785,12 @@ class RMSDResult(object):
         returning a new Molecule aligned and reordered to match the reference.
 
         The result has len(mapping) atoms, so line j of it corresponds
-        to line j of the reference. If the reference has more atoms (possible
-        only with heavy_only=True), the missing lines are filled with
-        padding atoms (symbol "X", number PADDING_ATOMIC_NUMBER) whose
-        coordinates are placeholders; such a molecule can be written but not
-        compared. If it has fewer, the extra atoms come last. Bonds are
+        to line j of the reference. Dummy atoms are carried along like any
+        other atom. If the reference has more atoms (when the numbers of
+        dummy atoms, or of hydrogens with heavy_only=True, differ), the
+        missing lines are filled with padding atoms, which are dummy atoms
+        (symbol "X", number PADDING_ATOMIC_NUMBER) at placeholder
+        coordinates. If it has fewer, the extra atoms come last. Bonds are
         renumbered to the new atom order.
         """
         if not isinstance(molecule, Molecule):
@@ -838,68 +864,90 @@ def _file_format(path):
     return Path(path).suffix.lower().lstrip(".")
 
 
+def _frame_atom_number(atom):
+    """
+    Element number of a chemfiles Atom: DUMMY_ATOMIC_NUMBER for a dummy
+    atom. chemfiles reports 0 for the dummy symbols "X" and "Du", and also
+    (or None) for types it doesn't know, such as "LJ", and uses its own
+    numbering beyond Lr; in those cases the type is looked up in the
+    library's table. An empty type is a dummy atom: chemfiles leaves the
+    type of MOL2 atoms empty when it can neither read their SYBYL type
+    (such as Du, or LP) nor guess an element from their name. As in the
+    Fortran readers, a type of a symbol followed by digits (e.g. "X1") is
+    looked up without the digits. Raises ValueError for anything else.
+    """
+    elnum = atom.atomic_number
+    if elnum and elnum <= _LAST_REAL_ELEMENT:
+        return elnum
+    key = atom.type.strip()
+    if not key:
+        return DUMMY_ATOMIC_NUMBER
+    try:
+        return symbol_to_atomic_number(key)
+    except ValueError:
+        stripped = key.rstrip(_BT_DIGITS)
+        if stripped and stripped != key:
+            return symbol_to_atomic_number(stripped)
+        raise
+
+
 def _extract_frame_data(frame):
     """
     Extract atom_data, coords, bond_data and symbols from a chemfiles Frame.
 
-    Atoms are unlabelled. Dummy atoms ("X", "Du") are not elements, so they
-    are dropped together with their bonds, and the remaining atoms are
-    renumbered in file order. Bond types are the labels of the chemfiles
-    bond orders in _CHEMFILES_BOND_LABELS: "1" to "5" for single to
-    quintuple bonds, "ar" for aromatic and "am" for amide bonds (the same
-    labels the Fortran readers give to these bonds), "dv" for dative bonds
-    and "1" for stereo single bonds; bonds without one (chemfiles order
-    Unknown) are of undefined type.
+    Atoms are unlabelled. Dummy atoms ("X", "Du", or MOL2 atoms of SYBYL
+    type Du, see _frame_atom_number) are kept, in file order and with their
+    bonds, with element number DUMMY_ATOMIC_NUMBER and symbol "X" when the
+    file gives none. Bond types are the labels of the chemfiles bond orders
+    in _CHEMFILES_BOND_LABELS: "1" to "5" for single to quintuple bonds,
+    "ar" for aromatic and "am" for amide bonds (the same labels the Fortran
+    readers give to these bonds), "dv" for dative bonds and "1" for stereo
+    single bonds; bonds without one (chemfiles order Unknown, which includes
+    MOL2 du and nc bonds) are of undefined type.
     """
     atom_data = []
     symbols = []
-    newidx = {}   # file index -> 0-based index among the kept atoms
 
-    for i, atom in enumerate(frame.atoms):
-        if atom.type.strip().upper() in _DUMMY_SYMBOLS:
-            continue
-        # chemfiles reports 0 (or None) for types it doesn't know, such as
-        # "LJ", and uses its own numbering beyond Lr. In those cases fall
-        # back to the library's table, which raises ValueError for symbols
-        # it doesn't know either.
-        elnum = atom.atomic_number
-        if not elnum or elnum > _LAST_REAL_ELEMENT:
-            elnum = symbol_to_atomic_number(atom.type)
-        newidx[i] = len(atom_data)
+    for atom in frame.atoms:
+        elnum = _frame_atom_number(atom)
         atom_data.append((elnum, 0))
-        symbols.append(atom.type)
+        symbol = atom.type.strip()
+        if not symbol:
+            symbol = ATOMIC_SYMBOLS[DUMMY_ATOMIC_NUMBER]
+        symbols.append(symbol)
 
     if not atom_data:
-        raise ValueError("Frame contains no atoms (other than dummy atoms)")
+        raise ValueError("Frame contains no atoms")
 
-    keep = sorted(newidx)
     atom_data = np.array(atom_data, dtype=np.int32).reshape(-1, 2)
-    coords = np.array(frame.positions, dtype=np.float64)[keep]
+    coords = np.array(frame.positions, dtype=np.float64).reshape(-1, 3)
 
     bonds = frame.topology.bonds
     orders = frame.topology.bonds_orders
 
     bond_data = []
     for (a1, a2), order in zip(bonds, orders):
-        a1, a2 = int(a1), int(a2)
-        if a1 not in newidx or a2 not in newidx:
-            continue   # bond to a dummy atom
         code = bond_type_code(_CHEMFILES_BOND_LABELS.get(int(order), ""))
-        bond_data.append((newidx[a1] + 1, newidx[a2] + 1, code))
+        bond_data.append((int(a1) + 1, int(a2) + 1, code))
     bond_data = np.array(bond_data, dtype=np.int32).reshape(-1, 3)
 
     return atom_data, coords, bond_data, symbols
 
 
-def _build_frame(coords, symbols, comment=None, bond_data=None):
+def _build_frame(coords, symbols, comment=None, bond_data=None, atomic_numbers=None):
     """
     Build a chemfiles.Frame from coordinates, symbols, and (optionally)
     1-based bond_data (as stored on Molecule), for writing out through
-    chemfiles.Trajectory.
+    chemfiles.Trajectory. Atoms whose atomic_numbers entry is
+    DUMMY_ATOMIC_NUMBER get the SYBYL type Du, which chemfiles writes as the
+    atom type of MOL2 files (other formats ignore it).
     """
     frame = chemfiles.Frame()
-    for sym, (x, y, z) in zip(symbols, coords):
-        frame.add_atom(chemfiles.Atom(sym), [x, y, z])
+    for i, (sym, (x, y, z)) in enumerate(zip(symbols, coords)):
+        atom = chemfiles.Atom(sym)
+        if atomic_numbers is not None and atomic_numbers[i] == DUMMY_ATOMIC_NUMBER:
+            atom["sybyl"] = "Du"
+        frame.add_atom(atom, [x, y, z])
 
     if bond_data is not None:
         for row in bond_data:
@@ -943,7 +991,7 @@ def read_frames(path, frames=None):
     of the given indices, or a list of all frames if frames is None. Bonds
     are read when the format provides them, with bond type labels (see
     _extract_frame_data), and bond_source is set to the file format. Dummy
-    atoms are dropped.
+    atoms are kept (see "Dummy atoms" in the module documentation).
     """
     stem = Path(path).stem
     source = _file_format(path)
@@ -973,8 +1021,9 @@ class Molecule(object):
 
     Use atormsd to compare it as an unstructured cluster (bonds ignored)
     and conformsd to compare it as a conformer (same bond graph required).
-    In both, this molecule is the reference: the other molecule is aligned
-    and reordered onto it.
+    In both, this molecule is the reference: the other molecule is
+    aligned and reordered onto it. Dummy atoms are kept but never compared
+    (see "Dummy atoms" in the module documentation).
     """
 
     def __init__(self, atom_data=None, coords=None, bond_data=None, name="molecule",
@@ -984,7 +1033,8 @@ class Molecule(object):
         or ``symbols`` (element symbols, e.g. ["C", "H", "H", "H"]) must be
         provided; the other is derived. If both are given, ``atom_data`` is
         used for the calculations and ``symbols`` only for output. Element
-        numbers are 1 to 104: there is no dummy element.
+        numbers are 1 to 104, or DUMMY_ATOMIC_NUMBER (0) for a dummy atom
+        (symbol "X" or "Du"), which is kept but never compared.
 
         bond_data : array of shape (b, 3), optional
             ``[[a1, a2, bond_type], ...]`` with 1-based atom indices; every
@@ -1112,7 +1162,9 @@ class Molecule(object):
         """
         Write this molecule, with its bond connectivity, using chemfiles.
         The format is inferred from the file extension (e.g. .xyz, .sdf,
-        .mol2, .pdb), as when reading. Bond types are not written.
+        .mol2, .pdb), as when reading. Bond types are not written. Dummy
+        atoms are written with their symbol ("X" or "Du"), and as SYBYL
+        type Du in MOL2 files.
         comment, if given, is stored as the "name" property of the
         chemfiles frame, which chemfiles writes as the title of formats
         that have one (e.g. the first line of an SDF or MOL2 record).
@@ -1120,6 +1172,7 @@ class Molecule(object):
         frame = _build_frame(
             self._coords, self._symbols, comment=comment,
             bond_data=self._bond_data if self.has_bonds else None,
+            atomic_numbers=self._atom_data[:, 0],
         )
         _write_frame(path, frame)
 
@@ -1129,7 +1182,7 @@ class Molecule(object):
         if not isinstance(other, Molecule):
             raise TypeError("Expected Molecule, got {}".format(type(other).__name__))
 
-    # -- atormsd -------------------------------------------------------------
+    # -- atormsd ------------------------------------------------------------
 
     def atormsd(
         self,
@@ -1161,11 +1214,12 @@ class Molecule(object):
         length 1 regardless of max_records. The list may be shorter than
         max_records if the library did not find that many distinct solutions.
 
-        With heavy_only=True the two molecules may differ in their number of
-        hydrogens. The smaller one is then padded with padding atoms, and
-        each mapping has max(len(self), len(other)) entries (see
-        RMSDResult.mapping). Hydrogens are not part of the RMSD; they are
-        paired afterwards by distance.
+        Dummy atoms are never compared, and with heavy_only=True neither
+        are hydrogens, so the two molecules may differ in their numbers of
+        these. The smaller one is then padded with padding atoms, and each
+        mapping has max(len(self), len(other)) entries (see
+        RMSDResult.mapping). The excluded atoms are not part of the RMSD;
+        they are paired afterwards by distance.
 
         prune=True enables pruning with tolerance prune_tol (Å), which is
         then required: two atoms are never paired if their sorted distances
@@ -1202,7 +1256,7 @@ class Molecule(object):
         )
         return _make_results(rmsd_vals, maps, tfs, max_records)
 
-    # -- conformsd -----------------------------------------------------------
+    # -- conformsd ----------------------------------------------------------
 
     def conformsd(
         self,
@@ -1240,25 +1294,28 @@ class Molecule(object):
         length 1 regardless of max_records. The list may be shorter than
         max_records if the library did not find that many distinct solutions.
 
-        With heavy_only=True the two molecules may differ in their number of
-        hydrogens. The smaller one is then padded with padding atoms, and
-        each mapping has max(len(self), len(other)) entries (see
-        RMSDResult.mapping). Hydrogens are not part of the RMSD;
-        they are paired afterwards, following their heavy neighbour where
+        Dummy atoms are never compared, and with heavy_only=True neither
+        are hydrogens, so the two molecules may differ in their numbers of
+        these. The smaller one is then padded with padding atoms, and each
+        mapping has max(len(self), len(other)) entries (see
+        RMSDResult.mapping). The excluded atoms are not part of the RMSD;
+        they are paired afterwards, following their compared neighbour where
         bonds are known and by distance otherwise.
 
         rebond=True infers the connectivity from geometry instead of using
         each molecule's bond table: two atoms are bonded when closer than
         the sum of their covalent radii plus bond_tol (Å), which defaults
-        to BOND_TOL_DEFAULT when not given. bond_tol is ignored when
-        rebond=False.
+        to BOND_TOL_DEFAULT when not given. Dummy atoms are never bonded
+        from geometry: their bonds in the bond table are kept. bond_tol is
+        ignored when rebond=False.
 
         max_frags (>= 1, default 1) is the maximum number of molecular
         fragments (connected components of the bond graph of the compared
-        atoms, i.e. after heavy_only exclusions) allowed in each molecule;
-        a ValueError is raised if either molecule has more. An atom without
-        bonds is a fragment of its own, so with the default a molecule of
-        two or more atoms must have bonds connecting all of them.
+        atoms, i.e. without the dummy atoms and the heavy_only exclusions)
+        allowed in each molecule; a ValueError is raised if either
+        molecule has more. An atom without bonds is a fragment of its own,
+        so with the default a molecule of two or more compared atoms must
+        have bonds connecting all of them.
 
         use_bond_type=True also uses the bond types to guide atom
         matching. The labels are compared literally, never interpreted, so
@@ -1285,8 +1342,9 @@ class Molecule(object):
         geometry. The handedness of each center is read once from the
         coordinates, and the assignment search prefers mappings that invert
         no center, even at a higher RMSD. Centers the search cannot resolve,
-        and the hydrogens paired after it with heavy_only=True, are repaired
-        afterwards where two equivalent terminal atoms can be exchanged.
+        and the atoms paired after it (dummy atoms, and hydrogens with
+        heavy_only=True), are repaired afterwards where two equivalent
+        terminal atoms can be exchanged.
         With align=True the results are ranked by the number of centers left
         inverted, then by RMSD. Only used with remap=True.
 

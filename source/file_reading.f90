@@ -15,12 +15,12 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module file_reading
-! Molecule file readers. Dummy atoms (symbol X, or SYBYL type Du in MOL2
-! files) are dropped, together with every bond to them, and entries of the
-! bond table that are not bonds (MOL2 du and nc, MOL/SDF type 0) are
-! dropped too. The remaining atoms are renumbered consecutively in file
-! order, so the atoms and bonds returned only hold real atoms and real
-! bonds.
+! Molecule file readers. Dummy atoms (symbol X or Du, or SYBYL type Du in
+! MOL2 files) are kept, in file order and with their bonds, with element
+! number DUMMY_ELNUM: they are not compared, but are paired afterwards and
+! written out (see chemdata). Entries of the bond table that are not bonds
+! (MOL2 nc, MOL/SDF type 0) are dropped. MOL2 du (dummy) bonds are kept as
+! bonds of undefined type.
 use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use bond_types
@@ -35,26 +35,23 @@ implicit none
 private
 public read_file
 
-! Element symbol of dummy atoms in atom labels
-character(*), parameter :: DUMMY_SYMBOL = 'x'
+! Symbols of dummy atoms in atom labels (lowercase)
+character(*), parameter :: DUMMY_SYMBOLS(2) = ['x ', 'du']
 
 contains
 
-subroutine parse_label(label, elnum, group, is_dummy)
+subroutine parse_label(label, elnum, group)
 ! Element number and group of an atom label: an element symbol optionally
-! followed by digits (the group, 0 if absent). is_dummy is true for the
-! dummy symbol X, which is not an element; elnum is then 0 and must not be
-! used.
+! followed by digits (the group, 0 if absent). The dummy symbols X and Du
+! give DUMMY_ELNUM.
    character(*), intent(in) :: label
    integer(IK), intent(out) :: elnum, group
-   logical(LK), intent(out) :: is_dummy
    ! Local variables
    character(:), allocatable :: normalized_label, elsym
    character(symlen), dimension(n_elem) :: normalized_atomic_symbols
    integer(IK) :: pos, z
 
    elnum = 0
-   is_dummy = .FALSE.
    normalized_label = lowercase(trim(adjustl(label)))
    normalized_atomic_symbols = lowercase(atomic_symbols)
    pos = verify(normalized_label, LOWERCHAR)
@@ -72,8 +69,8 @@ subroutine parse_label(label, elnum, group, is_dummy)
       end if
    end if
 
-   if (elsym == DUMMY_SYMBOL) then
-      is_dummy = .TRUE.
+   if (any(elsym == DUMMY_SYMBOLS)) then
+      elnum = DUMMY_ELNUM
       return
    end if
 
@@ -116,14 +113,15 @@ function next_token(line, pos) result(token)
 end function
 
 function is_mol2_nonbond(typestr) result(nonbond)
-! Whether a MOL2 bond type string marks an entry that is not a bond (du
-! dummy, nc not connected), case insensitive. The readers drop such
-! entries instead of storing them.
+! Whether a MOL2 bond type string marks an entry that is not a bond (nc,
+! not connected), case insensitive. The readers drop such entries instead
+! of storing them. A du (dummy) bond, such as a bond to a dummy atom, is a
+! bond of undefined type (see mol2_bondtype).
    character(*), intent(in) :: typestr
    logical(LK) :: nonbond
 
    select case (lowercase(trim(adjustl(typestr))))
-   case ('du', 'nc')
+   case ('nc')
       nonbond = .TRUE.
    case default
       nonbond = .FALSE.
@@ -141,11 +139,11 @@ function is_sdf_nonbond(number) result(nonbond)
 end function
 
 function mol2_bondtype(typestr) result(code)
-! Bond type code of a MOL2 bond type string (not du or nc, see
-! is_mol2_nonbond), case insensitive. The standard MOL2 types 1, 2, 3
-! (single, double, triple), ar (aromatic) and am (amide) are kept as they
-! are (1, 2, 3 and ar are also the labels of the same bonds read from
-! MOL/SDF files, see SDF_BONDTYPES), and un (unknown) is
+! Bond type code of a MOL2 bond type string (not nc, see is_mol2_nonbond),
+! case insensitive. The standard MOL2 types 1, 2, 3 (single, double,
+! triple), ar (aromatic) and am (amide) are kept as they are (1, 2, 3 and
+! ar are also the labels of the same bonds read from MOL/SDF files, see
+! SDF_BONDTYPES), and un (unknown) and du (dummy) are
 ! UNDEFINED_BOND_TYPE. Any other valid bond type string is accepted as an
 ! extension; these are the labels meant for other kinds of bonds:
 !   4..6     quadruple, quintuple, sextuple
@@ -168,7 +166,7 @@ function mol2_bondtype(typestr) result(code)
    integer(IK) :: code
 
    select case (lowercase(trim(adjustl(typestr))))
-   case ('un')
+   case ('un', 'du')
       code = UNDEFINED_BOND_TYPE
    case ('dr', 'dl')
       code = bondtype_code('dv')
@@ -198,48 +196,17 @@ function sdf_bondtype(number) result(code)
    end if
 end function
 
-subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
-! Remove the dummy atoms (is_dummy) and the entries of the bond table that
-! are not bonds (not is_bond) or that involve a dummy atom, renumbering the
-! remaining atoms consecutively. Bond atom indices are those of the file
-! (1..size(atoms) on input) and are checked to be in range.
+subroutine drop_nonbonds(fmtname, n_atom, bonds, is_bond)
+! Remove the entries of the bond table that are not bonds (not is_bond).
+! Bond atom indices are those of the file (1..n_atom) and are checked to
+! be in range.
    character(*), intent(in) :: fmtname
-   type(atom_t), dimension(:), allocatable, intent(inout) :: atoms
-   logical(LK), dimension(:), intent(in) :: is_dummy
+   integer(IK), intent(in) :: n_atom
    type(bond_t), dimension(:), allocatable, intent(inout) :: bonds
    logical(LK), dimension(:), intent(in) :: is_bond
    ! Local variables
-   type(atom_t), dimension(:), allocatable :: real_atoms
-   type(bond_t), dimension(:), allocatable :: real_bonds
-   integer(IK), dimension(:), allocatable :: newidx
-   integer(IK) :: n_atom, n_real, n_bond, i, a1, a2
+   integer(IK) :: i, a1, a2
 
-   n_atom = size(atoms)
-
-   ! New index of every atom of the file (0 for dummy atoms)
-   allocate (newidx(n_atom))
-   n_real = 0
-   do i = 1, n_atom
-      if (is_dummy(i)) then
-         newidx(i) = 0
-      else
-         n_real = n_real + 1
-         newidx(i) = n_real
-      end if
-   end do
-
-   if (n_real == 0) then
-      write (error_unit, '(A)') 'File contains no atoms'
-      stop
-   end if
-
-   allocate (real_atoms(n_real))
-   do i = 1, n_atom
-      if (newidx(i) > 0) real_atoms(newidx(i)) = atoms(i)
-   end do
-
-   allocate (real_bonds(size(bonds)))
-   n_bond = 0
    do i = 1, size(bonds)
       if (.not. is_bond(i)) cycle
       a1 = bonds(i)%atomidx1
@@ -248,15 +215,9 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
          write (error_unit, '(A,1X,A)') 'Bond to a nonexistent atom in', fmtname
          stop
       end if
-      if (newidx(a1) == 0 .or. newidx(a2) == 0) cycle
-      n_bond = n_bond + 1
-      real_bonds(n_bond)%atomidx1 = newidx(a1)
-      real_bonds(n_bond)%atomidx2 = newidx(a2)
-      real_bonds(n_bond)%bondtype = bonds(i)%bondtype
    end do
 
-   call move_alloc(real_atoms, atoms)
-   bonds = real_bonds(1:n_bond)
+   bonds = pack(bonds, is_bond)
 end subroutine
 
 subroutine check_read(stat, fmtname)
@@ -319,18 +280,17 @@ subroutine check_atom_count(n_atom)
    end if
 end subroutine
 
-subroutine set_atom(atom, label, coords, is_dummy)
+subroutine set_atom(atom, label, coords)
 ! Element, group and coordinates of an atom from its label (see
 ! parse_label). The group is only kept with useatomlabel_flag and is 0
-! otherwise. is_dummy is true for the dummy symbol X.
+! otherwise.
    type(atom_t), intent(out) :: atom
    character(*), intent(in) :: label
    real(RK), intent(in) :: coords(3)
-   logical(LK), intent(out) :: is_dummy
    ! Local variables
    integer(IK) :: elnum, group
 
-   call parse_label(label, elnum, group, is_dummy)
+   call parse_label(label, elnum, group)
    atom%elnum = elnum
    atom%group = 0
    atom%coords = coords
@@ -390,8 +350,6 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    character(*), parameter :: FMTNAME = 'XYZ'
    character(MAX_WORD_LEN) :: label
    character(MAX_LINE_LEN) :: buffer
-   logical(LK), dimension(:), allocatable :: is_dummy
-   logical(LK), dimension(0) :: is_bond
    integer(IK) :: i, n_atom, stat
    real(RK) :: coords(3)
 
@@ -401,7 +359,6 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    call check_atom_count(n_atom)
 
    allocate (atoms(n_atom))
-   allocate (is_dummy(n_atom))
    allocate (bonds(0))
 
    ! Read title line
@@ -411,10 +368,8 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    do i = 1, n_atom
       read (unit,*,iostat=stat) label, coords
       call check_read(stat, FMTNAME)
-      call set_atom(atoms(i), label, coords, is_dummy(i))
+      call set_atom(atoms(i), label, coords)
    end do
-
-   call drop_dummies('XYZ file', atoms, is_dummy, bonds, is_bond)
 end subroutine
 
 subroutine read_file_mol(unit, title, atoms, bonds)
@@ -485,7 +440,7 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    real(RK) :: coords(3)
    character(MAX_WORD_LEN) :: label
    character(MAX_LINE_LEN) :: buffer
-   logical(LK), dimension(:), allocatable :: is_dummy, is_bond
+   logical(LK), dimension(:), allocatable :: is_bond
    integer(IK) :: atomidx1, atomidx2, bondtype
    integer(IK) :: n_atom, n_bond, stat, i
 
@@ -495,7 +450,6 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    call check_atom_count(n_atom)
 
    allocate (atoms(n_atom))
-   allocate (is_dummy(n_atom))
    ! Read atom block (coordinates in three F10.4 fields, symbol in 32:34)
    do i = 1, n_atom
       call read_line(unit, FMTNAME, buffer)
@@ -503,7 +457,7 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
       call check_read(stat, FMTNAME)
 
       label = adjustl(buffer(32:34))
-      call set_atom(atoms(i), label, coords, is_dummy(i))
+      call set_atom(atoms(i), label, coords)
    end do
 
    ! Read bond block (atoms and bond type number in three I3 fields)
@@ -518,7 +472,7 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
       call set_sdf_bond(bonds(i), atomidx1, atomidx2, bondtype, is_bond(i))
    end do
 
-   call drop_dummies('MOL/SDF file', atoms, is_dummy, bonds, is_bond)
+   call drop_nonbonds('MOL/SDF file', n_atom, bonds, is_bond)
 end subroutine
 
 subroutine read_v3000_format(unit, counts_line, atoms, bonds)
@@ -532,7 +486,7 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    ! Index field of an atom or bond line, read and discarded. It must not be
    ! read into buffer, which is the internal file being read.
    character(MAX_LINE_LEN) :: entry_id
-   logical(LK), dimension(:), allocatable :: is_dummy, is_bond
+   logical(LK), dimension(:), allocatable :: is_bond
    real(RK) :: coords(3)
    integer(IK) :: n_atom, n_bond, stat, i, pos
    integer(IK) :: bondtype, atomidx1, atomidx2
@@ -550,7 +504,6 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    call check_atom_count(n_atom)
 
    allocate (atoms(n_atom))
-   allocate (is_dummy(n_atom))
 
    ! Find BEGIN ATOM
    call find_line_containing(unit, FMTNAME, 'BEGIN ATOM', buffer)
@@ -562,7 +515,7 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
       pos = index(buffer, 'V30')
       read (buffer(pos+3:), *, iostat=stat) entry_id, label, coords
       call check_read(stat, FMTNAME)
-      call set_atom(atoms(i), label, coords, is_dummy(i))
+      call set_atom(atoms(i), label, coords)
    end do
 
    ! Find END ATOM
@@ -593,7 +546,7 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    ! Find END CTAB
    call find_line_containing(unit, FMTNAME, 'END CTAB', buffer)
 
-   call drop_dummies('MOL/SDF file', atoms, is_dummy, bonds, is_bond)
+   call drop_nonbonds('MOL/SDF file', n_atom, bonds, is_bond)
 end subroutine
 
 subroutine read_file_mol2(unit, title, atoms, bonds)
@@ -607,7 +560,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    character(MAX_WORD_LEN) :: label, typestr
    character(MAX_LINE_LEN) :: buffer
    character(:), allocatable :: token
-   logical(LK), dimension(:), allocatable :: is_dummy, is_bond
+   logical(LK), dimension(:), allocatable :: is_bond
    integer(IK) :: n_atom, n_bond, stat
    integer(IK) :: i, j, pos, atomidx1, atomidx2
 
@@ -624,7 +577,6 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    call check_atom_count(n_atom)
 
    allocate (atoms(n_atom))
-   allocate (is_dummy(n_atom))
 
    ! Find @<TRIPOS>ATOM section
    call find_exact_line(unit, FMTNAME, '@<TRIPOS>ATOM')
@@ -637,12 +589,11 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
 
       ! Atoms of SYBYL type Du are dummy atoms, whatever their name
       if (lowercase(trim(adjustl(typestr))) == 'du') then
-         is_dummy(i) = .TRUE.
-         atoms(i)%elnum = 0
+         atoms(i)%elnum = DUMMY_ELNUM
          atoms(i)%group = 0
          atoms(i)%coords = coords
       else
-         call set_atom(atoms(i), label, coords, is_dummy(i))
+         call set_atom(atoms(i), label, coords)
       end if
    end do
 
@@ -693,7 +644,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
       end do
    end if
 
-   call drop_dummies('MOL2 file', atoms, is_dummy, bonds, is_bond)
+   call drop_nonbonds('MOL2 file', n_atom, bonds, is_bond)
 end subroutine
 
 end module

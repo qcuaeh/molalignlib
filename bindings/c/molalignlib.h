@@ -39,7 +39,10 @@ enum molalignlib_error_code {
     MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE      = 10,
     /* Options that cannot be used together (keepstereo_flag with
      * prune_flag). */
-    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS     = 11
+    MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS     = 11,
+    /* A molecule has no atom left to compare (only dummy atoms, or only
+     * hydrogen and dummy atoms with heavy_flag). */
+    MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS        = 12
 };
 
 /**
@@ -68,6 +71,23 @@ enum molalignlib_error_code {
  */
 
 /**
+ * Dummy atoms.
+ *
+ * An atom with element number 0 is a dummy atom (symbol X, or Du), such as
+ * a lone pair or a centroid. Dummy atoms are kept in the output but never
+ * compared: like the hydrogens with heavy_flag=true, they take no part in
+ * the search, the RMSD, the superposition, the atom types, the bond graphs
+ * or the fragment counts, and are paired afterwards: bonded to the image of
+ * one of their compared neighbours first (molalignlib_atormsd takes no
+ * bonds, so only this step is skipped), then by distance, so they follow
+ * the alignment. Their numbers may differ between the two molecules; the
+ * molecule with fewer atoms is then padded with padding atoms, which are
+ * dummy atoms too (see mapping_list). Bonds to dummy atoms are never
+ * perceived from geometry: with rebond_flag=true those given in bond_data
+ * are kept.
+ */
+
+/**
  * Calculate the RMSD between two atom clusters (no bond topology), optionally
  * returning several ranked candidate solutions instead of just the best one.
  * With alignment and remapping, random orientations are each refined by
@@ -80,8 +100,8 @@ enum molalignlib_error_code {
  * @param atom_data1    Packed atom data, length n_atom1*2:
  *                       [elnum0, label0, elnum1, label1, ...]
  *                       elnum is the atomic number, 1 to 104 (104 =
- *                       Lennard-Jones "LJ"). There is no dummy element:
- *                       leave dummy atoms out of the arrays.
+ *                       Lennard-Jones "LJ"), or 0 for a dummy atom, which
+ *                       is kept but not compared (see "Dummy atoms").
  *                       label = 0 means unlabelled; labels only matter
  *                       with useatomlabel_flag=true.
  * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atom1*3
@@ -92,7 +112,8 @@ enum molalignlib_error_code {
  * @param align_flag    Optimally rotate and translate molecule 2 onto molecule 1
  * @param remap_flag    Find the atom permutation that minimises the RMSD
  *                      (otherwise the input order is kept)
- * @param heavy_flag    Exclude hydrogen atoms from the RMSD
+ * @param heavy_flag    Exclude hydrogen atoms from the RMSD (dummy atoms
+ *                      are always excluded)
  * @param massweight_flag     Weight atoms by their atomic masses
  * @param mirror_flag   Mirror second molecule (reflect it on the yz plane,
  *                      x -> -x) before comparing; transform_list includes
@@ -129,9 +150,11 @@ enum molalignlib_error_code {
  *                            padding atoms appended after its real atoms, so
  *                            values >= n_atom2 denote padding atoms of
  *                            cluster 2, and entries j >= n_atom1 hold the
- *                            extra atoms of cluster 2. The sizes can only
- *                            differ when heavy_flag=true; otherwise
- *                            n_padding == n_atom1.
+ *                            extra atoms of cluster 2. The sizes differ
+ *                            when the clusters have different numbers of
+ *                            dummy atoms, or of hydrogens with
+ *                            heavy_flag=true. Padding atoms are dummy atoms
+ *                            at placeholder coordinates.
  *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
  *                            length max_records*16. Record i occupies
@@ -148,6 +171,7 @@ enum molalignlib_error_code {
  *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
  *                            max_trials or max_records less than 1),
  *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
+ *                            MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS,
  *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
  *                            MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH (only when
  *                            remap_flag=false), or
@@ -181,8 +205,8 @@ void molalignlib_atormsd(
  * @param atom_data1    Packed atom data, length n_atom1*2:
  *                       [elnum0, label0, elnum1, label1, ...]
  *                       elnum is the atomic number, 1 to 104 (104 =
- *                       Lennard-Jones "LJ"). There is no dummy element:
- *                       leave dummy atoms out of the arrays.
+ *                       Lennard-Jones "LJ"), or 0 for a dummy atom, which
+ *                       is kept but not compared (see "Dummy atoms").
  *                       label = 0 means unlabelled; labels only matter
  *                       with useatomlabel_flag=true.
  * @param coords1       Coordinates, row-major [x0,y0,z0,...], length n_atom1*3
@@ -202,13 +226,15 @@ void molalignlib_atormsd(
  * @param align_flag    Optimally rotate and translate molecule 2 onto molecule 1
  * @param remap_flag    Find the atom permutation that minimises the RMSD
  *                      (otherwise the input order is kept)
- * @param heavy_flag    Exclude hydrogen atoms from the RMSD
+ * @param heavy_flag    Exclude hydrogen atoms from the RMSD (dummy atoms
+ *                      are always excluded)
  * @param massweight_flag     Weight atoms by their atomic masses
  * @param mirror_flag   Mirror second molecule (reflect it on the yz plane,
  *                      x -> -x) before comparing; transform_list includes
  *                      the reflection
  * @param useatomlabel_flag Only match atoms with the same label
- * @param rebond_flag   Derive connectivity from geometry, not bond table
+ * @param rebond_flag   Derive connectivity from geometry, not bond table;
+ *                      the bonds of dummy atoms are kept from the table
  * @param bond_tol      Bond detection tolerance (Angstrom): atoms are bonded
  *                      when closer than the sum of their covalent radii plus
  *                      bond_tol. The command-line programs use 0.4 unless
@@ -234,9 +260,10 @@ void molalignlib_atormsd(
  *                      that the interpolation could only follow through a
  *                      planar geometry. The handedness of each center is
  *                      read once from the coordinates. Centers the search
- *                      cannot resolve, and the hydrogens paired after it
- *                      with heavy_flag, are repaired afterwards where two
- *                      equivalent terminal atoms can be exchanged. With
+ *                      cannot resolve, and the atoms paired after it (dummy
+ *                      atoms, and hydrogens with heavy_flag), are repaired
+ *                      afterwards where two equivalent terminal atoms can
+ *                      be exchanged. With
  *                      align_flag the records are ranked by the number of
  *                      centers left inverted, then by RMSD. Only used with
  *                      remap_flag. Incompatible with prune_flag.
@@ -287,9 +314,11 @@ void molalignlib_atormsd(
  *                            padding atoms appended after its real atoms, so
  *                            values >= n_atom2 denote padding atoms of
  *                            molecule 2, and entries j >= n_atom1 hold the
- *                            extra atoms of molecule 2. The sizes can only
- *                            differ when heavy_flag=true; otherwise
- *                            n_padding == n_atom1.
+ *                            extra atoms of molecule 2. The sizes differ
+ *                            when the molecules have different numbers of
+ *                            dummy atoms, or of hydrogens with
+ *                            heavy_flag=true. Padding atoms are dummy atoms
+ *                            at placeholder coordinates.
  *                            Caller allocates >= max_records*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
  *                            length max_records*16. Record i occupies
@@ -309,6 +338,7 @@ void molalignlib_atormsd(
  *                            MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS
  *                            (keepstereo_flag with prune_flag),
  *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
+ *                            MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS,
  *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
  *                            MOLALIGNLIB_ERROR_INVALID_BOND_TYPE or
  *                            MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE (both only

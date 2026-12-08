@@ -69,7 +69,8 @@ subroutine write_result(pair, full_coords2r, full_mapping1, out_format, title, l
 ! full_mapping1. With coords_flag, write instead the coordinates of
 ! molecule 2 (full_coords2r: as aligned, if at all) in the out_format
 ! format, with title as the title, in the order atoms2(full_mapping1(i)).
-! Padding atoms (elnum = PADDING_ELNUM) are written as dummy atoms X. The
+! Dummy atoms, padding atoms included (elnum = DUMMY_ELNUM), are written
+! as X (SYBYL type Du in MOL2 files), with their bonds. The
 ! coordinates are stored in pair%atoms2. out_format is only allocated, and
 ! only used, with coords_flag.
    type(molpair_t), intent(inout) :: pair
@@ -216,7 +217,7 @@ subroutine write_mol2(unit, title, atoms, bonds, mapping1)
    do i = 1, n_atom
       iatom = atoms(mapping1(i))
       select case (iatom%elnum)
-      case (PADDING_ELNUM)
+      case (DUMMY_ELNUM)
          atomtype = 'Du'
       case (1)
          atomtype = 'H'

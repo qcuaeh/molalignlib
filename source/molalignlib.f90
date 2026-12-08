@@ -1,3 +1,19 @@
+! MolAlignLib
+! Copyright (C) 2025 José M. Vásquez
+
+! This program is free software: you can redistribute it and/or modify
+! it under the terms of the GNU General Public License as published by
+! the Free Software Foundation, either version 3 of the License, or
+! (at your option) any later version.
+
+! This program is distributed in the hope that it will be useful,
+! but WITHOUT ANY WARRANTY; without even the implied warranty of
+! MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+! GNU General Public License for more details.
+
+! You should have received a copy of the GNU General Public License
+! along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 module molalignlib
 ! C-binding procedures of the library, declared in molalignlib.h:
 !   molalignlib_atormsd    RMSD between atom clusters (see the atormsd program)
@@ -6,8 +22,8 @@ module molalignlib
 ! Their C names are fixed by bind(C, name=...), independently of the names of
 ! this module and its procedures.
 !
-! The modules that every procedure needs are used here. The others (the
-! search modules of each algorithm) are used inside the procedures that
+! The modules that every procedure needs are used here. The others (mainly
+! the search modules of each algorithm) are used inside the procedures that
 ! need them, which keeps their names out of the other procedures.
    use parameters
    use str_utils
@@ -41,8 +57,9 @@ subroutine molalignlib_atormsd(                             &
 ! Inputs, as flat C arrays:
 !   c_atom_data1/2 : packed atom data, length c_n_atom*2:
 !                    [elnum0, label0, elnum1, label1, ...]
-!                    elnum is an atomic number in 1..n_elem (there is no
-!                    dummy element: leave dummy atoms out).
+!                    elnum is an atomic number in 1..n_elem, or
+!                    DUMMY_ELNUM (0) for a dummy atom, which is kept and
+!                    paired afterwards but never compared.
 !                    label = 0 means unlabelled.
 !   c_coords1/2    : XYZ coordinates, row-major (c_n_atom x 3), length c_n_atom*3
 !   c_prune_tol    : pruning tolerance (only used, and required, when
@@ -73,14 +90,20 @@ subroutine molalignlib_atormsd(                             &
 !   permutation of 0..n_padding-1. Entry j (0-based) is the atom of cluster 2
 !   that goes on line j of cluster 1. Values >= c_n_atom2 denote padding
 !   atoms of cluster 2; entries j >= c_n_atom1 carry the extra atoms of
-!   cluster 2. The sizes can only differ when c_heavy_flag is true.
-!   Excluded atoms (hydrogens with c_heavy_flag) are paired afterwards with
-!   the nearest remaining atom of the same element, then with padding atoms.
+!   cluster 2. The sizes differ when the clusters have different numbers of
+!   dummy atoms, or of hydrogens with c_heavy_flag. Padding atoms are dummy
+!   atoms (element number 0) at placeholder coordinates.
+!   Excluded atoms (dummy atoms, and hydrogens with c_heavy_flag) are paired
+!   afterwards with the nearest remaining atom of the same element, then
+!   with padding atoms. They follow the alignment but do not count in the
+!   RMSD.
 !
 ! c_error_code values:
 ! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
 ! ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_records
-! less than 1), ERROR_INVALID_ATOMIC_NUMBER, ERROR_NOT_ISOMERS,
+! less than 1), ERROR_INVALID_ATOMIC_NUMBER, ERROR_NO_COMPARED_ATOMS
+! (a cluster with only dummy atoms, or only hydrogen and dummy atoms with
+! c_heavy_flag), ERROR_NOT_ISOMERS,
 ! ERROR_ATOM_TYPE_MISMATCH (only when c_remap_flag is false) and
 ! ERROR_ASSIGNMENT_FAILED (only when c_remap_flag is true;
 ! passed through from assign_atoms_pruned).
@@ -171,7 +194,8 @@ subroutine molalignlib_atormsd(                             &
    if (c_error_code /= SUCCESS) return
 
    ! Pad the smaller cluster, select the included atoms and collect their
-   ! atom types (returns ERROR_NOT_ISOMERS). From here on the
+   ! atom types (returns ERROR_NO_COMPARED_ATOMS, then ERROR_NOT_ISOMERS).
+   ! Dummy atoms are never included. From here on the
    ! comparison works on the included atoms only, in the compact numbering
    ! of mapping1 (see pair_setup::molpair_t); complete_pair_mapping turns
    ! mapping1 into full_mapping1 over all (padded) atoms, which is what the
@@ -262,8 +286,9 @@ subroutine molalignlib_conformsd(                                   &
 ! Inputs, as flat C arrays:
 !   c_atom_data1/2 : packed atom data, length c_n_atom*2:
 !                    [elnum0, label0, elnum1, label1, ...]
-!                    elnum is an atomic number in 1..n_elem (there is no
-!                    dummy element: leave dummy atoms out).
+!                    elnum is an atomic number in 1..n_elem, or
+!                    DUMMY_ELNUM (0) for a dummy atom, which is kept and
+!                    paired afterwards but never compared.
 !                    label = 0 means unlabelled.
 !   c_coords1/2    : XYZ coordinates, row-major (c_n_atom x 3), length c_n_atom*3
 !   c_n_bond1/2   : number of bonds (may be 0 when c_rebond_flag is true, i.e. derive from geometry)
@@ -286,8 +311,9 @@ subroutine molalignlib_conformsd(                                   &
 !                    an interpolation between the structures could only
 !                    follow through a planar geometry (assignment_stereo).
 !                    The few centers the search cannot resolve, and the
-!                    hydrogens paired after the search with c_heavy_flag,
-!                    are repaired afterwards (pair_setup). With
+!                    atoms paired after the search (dummy atoms, and
+!                    hydrogens with c_heavy_flag), are repaired afterwards
+!                    (pair_setup). With
 !                    c_align_flag the records are ranked by the number of
 !                    centers inverted, then by RMSD. Only used with
 !                    c_remap_flag. Incompatible with c_prune_flag.
@@ -325,17 +351,24 @@ subroutine molalignlib_conformsd(                                   &
 !   permutation of 0..n_padding-1. Entry j (0-based) is the atom of molecule 2
 !   that goes on line j of molecule 1. Values >= c_n_atom2 denote padding
 !   atoms of molecule 2; entries j >= c_n_atom1 are padding lines of
-!   molecule 1 and carry the extra atoms of molecule 2. The sizes can only
-!   differ when c_heavy_flag is true.
-!   Atoms excluded from the comparison (hydrogens with c_heavy_flag) are
-!   paired afterwards: bonded to the image of their heavy neighbour first,
-!   then by distance, then with padding atoms.
+!   molecule 1 and carry the extra atoms of molecule 2. The sizes differ
+!   when the molecules have different numbers of dummy atoms, or of
+!   hydrogens with c_heavy_flag. Padding atoms are dummy atoms (element
+!   number 0) at placeholder coordinates.
+!   Atoms excluded from the comparison (dummy atoms, and hydrogens with
+!   c_heavy_flag) are paired afterwards: bonded to the image of their heavy
+!   neighbour first, then by distance, then with padding atoms. They follow
+!   the alignment but do not count in the RMSD. With c_rebond_flag the
+!   bonds of dummy atoms are kept from the input, since geometry gives
+!   them none.
 !
 ! c_error_code values:
 ! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
 ! ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
 ! or c_max_records less than 1), ERROR_INCOMPATIBLE_OPTIONS
 ! (c_keepstereo_flag with c_prune_flag), ERROR_INVALID_ATOMIC_NUMBER,
+! ERROR_NO_COMPARED_ATOMS (a molecule with only dummy atoms, or only
+! hydrogen and dummy atoms with c_heavy_flag),
 ! ERROR_NOT_ISOMERS, ERROR_INVALID_BOND_TYPE (a code
 ! outside 1..MAX_BOND_TYPE) and ERROR_UNDEFINED_BOND_TYPE (a
 ! bond of undefined type, UNDEFINED_BOND_TYPE) (both only with
@@ -442,8 +475,9 @@ subroutine molalignlib_conformsd(                                   &
 
    ! Pad the smaller molecule, select the included atoms, collect their atom
    ! types and build their bond graphs (perceived from geometry with
-   ! rebond_flag). Returns ERROR_NOT_ISOMERS, then, with
-   ! usebondtype_flag, ERROR_UNDEFINED_BOND_TYPE or
+   ! rebond_flag; dummy atoms keep their input bonds). Dummy atoms are never
+   ! included. Returns ERROR_NO_COMPARED_ATOMS, then ERROR_NOT_ISOMERS, then,
+   ! with usebondtype_flag, ERROR_UNDEFINED_BOND_TYPE or
    ! ERROR_INVALID_BOND_TYPE, then ERROR_TOO_MANY_FRAGMENTS.
    ! From here on the comparison works on the included atoms only, in the
    ! compact numbering of mapping1 (see pair_setup::molpair_t);

@@ -21,12 +21,17 @@ implicit none
 
 integer(IK), parameter :: symlen = 3 ! Symbol length
 ! Element tables are indexed 1:n_elem, so every element's index equals its
-! atomic number. There is no dummy element: the readers drop dummy atoms.
+! atomic number.
 integer(IK), parameter :: n_elem = 104
-! Element number of the padding atoms appended by molecule::pad_atoms. It
-! is not an element and must never index the tables below; padding atoms
-! are never included in the comparison, and element_symbol names them X.
-integer(IK), parameter :: PADDING_ELNUM = 0
+! Element number of dummy atoms (symbol X, or Du). It is not an element and
+! must never index the tables below. Dummy atoms are kept, with their bonds,
+! but never included in the comparison: like the hydrogens with heavy_flag
+! they are paired afterwards (molecule::complete_mapping), so they follow
+! the alignment. element_symbol names them X.
+integer(IK), parameter :: DUMMY_ELNUM = 0
+! Element number of the padding atoms appended by molecule::pad_atoms.
+! Padding atoms are dummy atoms: they are written, and read back, as X.
+integer(IK), parameter :: PADDING_ELNUM = DUMMY_ELNUM
 ! Bond perception tolerance (Angstrom), see molecule::bonds_from_atoms
 real(RK) :: bond_tol
 
@@ -468,12 +473,12 @@ real(RK), parameter :: vdw_radii(n_elem) = [ &
 contains
 
 function element_symbol(elnum) result(symbol)
-! Element symbol of an element number in 1:n_elem, or X for a padding
-! atom (PADDING_ELNUM), as written to output files
+! Element symbol of an element number in 1:n_elem, or X for a dummy or
+! padding atom (DUMMY_ELNUM), as written to output files
    integer(IK), intent(in) :: elnum
    character(symlen) :: symbol
 
-   if (elnum == PADDING_ELNUM) then
+   if (elnum == DUMMY_ELNUM) then
       symbol = 'X'
    else
       symbol = atomic_symbols(elnum)

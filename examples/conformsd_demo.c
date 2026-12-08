@@ -15,7 +15,7 @@
  * Run:
  *   ./conformsd_demo file1.sdf file2.sdf [options]
  *
- * Run it without arguments for the list of options. Each option sets the
+ * The options are parsed in main. Each option sets the
  * molalignlib_conformsd argument of the same name (see molalignlib.h).
  *
  * Output: one line per record with the RMSD and the 1-based atom
@@ -34,7 +34,7 @@
 
 /* Symbols indexed by atomic number, as in the library: elements 1-103,
  * then the Lennard-Jones pseudo-element "LJ" (104). Entry 0 is the symbol
- * written for padding atoms. */
+ * of dummy atoms, padding atoms included. */
 static const char *symbols[] = {
     "X",
     "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne",
@@ -51,14 +51,26 @@ static const char *symbols[] = {
 };
 #define N_ELEMENT 104
 
-/* Atomic number of an element symbol (case-insensitive), or -1 */
+/* Atomic number of dummy atoms (e.g. lone pairs or centroids), symbol X or
+ * Du. The library keeps them but never compares them: they are paired
+ * after the search and follow the alignment (see "Dummy atoms" in
+ * molalignlib.h). */
+#define DUMMY_ATOMIC_NUMBER 0
+
+/* Whether two strings are equal, ignoring case */
+static bool same_symbol(const char *s, const char *t)
+{
+    while (*s && *t && tolower((unsigned char)*s) == tolower((unsigned char)*t)) s++, t++;
+    return !*s && !*t;
+}
+
+/* Atomic number of an element symbol (case-insensitive),
+ * DUMMY_ATOMIC_NUMBER for X and Du, or -1 */
 static int atomic_number(const char *symbol)
 {
-    for (int z = 1; z <= N_ELEMENT; z++) {
-        const char *s = symbols[z], *t = symbol;
-        while (*s && *t && tolower((unsigned char)*s) == tolower((unsigned char)*t)) s++, t++;
-        if (!*s && !*t) return z;
-    }
+    if (same_symbol(symbol, "X") || same_symbol(symbol, "Du")) return DUMMY_ATOMIC_NUMBER;
+    for (int z = 1; z <= N_ELEMENT; z++)
+        if (same_symbol(symbol, symbols[z])) return z;
     return -1;
 }
 
@@ -95,7 +107,8 @@ static int bond_type_code(int v2000_type)
 
 /* Read the first record of a V2000 MOL/SDF file into the flat arrays
  * molalignlib_conformsd takes:
- *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2, labels 0)
+ *   atom_data: [elnum0, label0, elnum1, label1, ...]  (n_atom*2, labels 0;
+ *              elnum 0 for dummy atoms, symbol X or Du, kept with their bonds)
  *   coords:    [x0, y0, z0, x1, ...]                  (n_atom*3)
  *   bond_data: [atom1_0, atom2_0, type_0, ...]        (n_bond*3, 1-based)
  * Returns 0 on success; the caller frees the three arrays. */
@@ -158,8 +171,8 @@ fail:
 
 /* Write one XYZ frame of molecule 2 reordered and transformed onto
  * molecule 1. Line i holds atom mapping[i] (0-based) of molecule 2;
- * indices >= n_atom are padding atoms (only with -heavy), written as "X"
- * at the origin. The transform is a row-major 4x4 matrix:
+ * indices >= n_atom are padding atoms, written as "X" at the origin.
+ * Dummy atoms are written as "X" too. The transform is a row-major 4x4 matrix:
  * p_out = R*p_in + t. */
 static void write_xyz(int n_padding, int n_atom, const int *atom_data, const double *coords,
                       const int *mapping, const double *transform, double rmsd)
@@ -180,39 +193,12 @@ static void write_xyz(int n_padding, int n_atom, const int *atom_data, const dou
 
 /* ---- Program ---- */
 
-static void print_usage(const char *prog)
-{
-    fprintf(stderr,
-        "Usage: %s file1.sdf file2.sdf [options]\n\n"
-        "Calculate the symmetry-corrected RMSD between two conformers with molalignlib_conformsd.\n"
-        "Files are MOL/SDF V2000; only the first record is read.\n\n"
-        "Options:\n"
-        "  -align            Align molecule 2 onto molecule 1\n"
-        "  -remap            Find the atom permutation that minimises the RMSD\n"
-        "  -heavy            Ignore hydrogen atoms\n"
-        "  -massweight       Use mass-weighted coordinates\n"
-        "  -mirror           Reflect molecule 2 (x -> -x) before comparison\n"
-        "  -rebond           Derive the bonds from the geometry instead of the files\n"
-        "  -bondtol TOL      Bond-detection tolerance of -rebond (default: %.1f Angstrom)\n"
-        "  -usebondtype      Also match bond types (single, double, triple, aromatic)\n"
-        "  -keepstereo       Keep the handedness of sp3 centers (with -remap)\n"
-        "  -prune            Branch-and-bound pruning of the assignment search (not with -keepstereo)\n"
-        "  -minfreq N        Convergence threshold of the search (default: 100)\n"
-        "  -maxtrials N      Stop after at most N random orientations (default: 10000)\n"
-        "  -maxfrags N       Maximum number of molecular fragments (default: 1)\n"
-        "  -maxrecords N     Return up to N ranked solutions (default: 1)\n"
-        "  -printstats       Print search statistics (with -align -remap)\n"
-        "  -printassigntree  Print the assignment tree (with -remap)\n"
-        "  -random           Seed the random-number generator from the clock\n"
-        "  -coords           Write molecule 2, reordered and transformed, as XYZ\n",
-        prog, BOND_TOL_DEFAULT);
-}
-
 static const char *error_message(int error_code)
 {
     switch (error_code) {
     case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecords must be at least 1";
     case MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
+    case MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS:      return "A molecule has no atoms to compare (only dummy atoms, or hydrogens with -heavy)";
     case MOLALIGNLIB_ERROR_NOT_ISOMERS:            return "The molecules have different atoms";
     case MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
     case MOLALIGNLIB_ERROR_BOND_MISMATCH:          return "The bonds are not in the same order (use -remap)";
@@ -237,8 +223,6 @@ int main(int argc, char **argv)
     bool coords_out = false;
     const char *paths[2];
     int n_path = 0;
-
-    if (argc < 2) { print_usage(argv[0]); return 0; }
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -275,9 +259,9 @@ int main(int argc, char **argv)
     if (read_sdf(paths[1], &n_atom2, &atom_data2, &coords2, &n_bond2, &bond_data2)) return 1;
 
     /* Output buffers for up to max_records records. Each permutation has
-     * n_padding = max(n_atom1, n_atom2) entries: with -heavy the molecules
-     * may have different numbers of hydrogens, and the smaller one is then
-     * padded with padding atoms. */
+     * n_padding = max(n_atom1, n_atom2) entries: the molecules may have
+     * different numbers of dummy atoms, or of hydrogens with -heavy, and the
+     * smaller one is then padded with padding atoms. */
     int n_padding = n_atom1 > n_atom2 ? n_atom1 : n_atom2;
     double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
     int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));

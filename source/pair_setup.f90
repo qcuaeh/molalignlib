@@ -26,8 +26,8 @@ module pair_setup
 ! sp3 centers of both molecules (see stereo_tags). The searches use the
 ! tags of the included atoms; afterwards repair_pair_mapping repairs the
 ! few centers a search leaves inverted, and complete_pair_mapping keeps
-! the handedness of the centers whose excluded atoms (hydrogens with
-! heavy_flag) it pairs. A repair exchanges the images of two equivalent
+! the handedness of the centers whose excluded atoms (dummy atoms, and
+! hydrogens with heavy_flag) it pairs. A repair exchanges the images of two equivalent
 ! terminal atoms of an inverted center, which keeps the bond graph.
 !
 ! The routines report errors through error_code and never stop, so the C
@@ -64,10 +64,15 @@ public stop_on_pair_error
 ! with dummy atoms appended after its real atoms, so that both molecules
 ! have n_padding atoms and every atom permutation can be a bijection. Real
 ! atoms keep their indices; padding atoms are recognised by index
-! (> n_atom1 or > n_atom2) and never get bonds.
+! (> n_atom1 or > n_atom2) and never get bonds. Padding atoms have the
+! element number of dummy atoms (PADDING_ELNUM = DUMMY_ELNUM); real dummy
+! atoms of the input are real atoms and keep their bonds.
 !
-! The comparison works on the included atoms only (atomset1, atomset2),
-! numbered 1..size(atomset1) in molecule 1 and 1..size(atomset2) in
+! The comparison works on the included atoms only (atomset1, atomset2):
+! every atom but the dummy atoms, and with heavy_flag but the hydrogens
+! too. The excluded atoms are paired afterwards (complete_pair_mapping)
+! and follow the alignment, but do not count in the RMSD. The included
+! atoms are numbered 1..size(atomset1) in molecule 1 and 1..size(atomset2) in
 ! molecule 2. atomtypes, adjcs, weights, coords and wcoords use that
 ! compact numbering, and so do the atom mappings of the searches
 ! (mapping1); complete_pair_mapping turns a mapping into a permutation of
@@ -154,8 +159,10 @@ end subroutine
 
 subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
 ! Pad the molecules, select the included atoms and collect their atom
-! types. Fails with ERROR_NOT_ISOMERS when the molecules are not
-! isomers. Without heavy_flag the atom sets hold all real atoms, so
+! types. Fails with ERROR_NO_COMPARED_ATOMS when either molecule has no
+! included atom, then with ERROR_NOT_ISOMERS when the molecules are not
+! isomers. Dummy atoms are never included, so their counts may differ.
+! Without heavy_flag the atom sets hold all other real atoms, so
 ! different hydrogen counts are caught here.
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
    type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
@@ -176,15 +183,22 @@ subroutine set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
    call pad_atoms(pair%atoms1, pair%n_padding)
    call pad_atoms(pair%atoms2, pair%n_padding)
 
-   ! Atom sets only ever contain real atoms
+   ! Atom sets only ever contain real atoms, and never dummy atoms
    if (heavy_flag) then
       ! Include only heavy atoms
       call include_heavy_atoms(pair%atoms1(1:pair%n_atom1), pair%atomset1)
       call include_heavy_atoms(pair%atoms2(1:pair%n_atom2), pair%atomset2)
    else
-      ! Include all atoms
+      ! Include all atoms but the dummy atoms
       call include_all_atoms(pair%atoms1(1:pair%n_atom1), pair%atomset1)
       call include_all_atoms(pair%atoms2(1:pair%n_atom2), pair%atomset2)
+   end if
+
+   ! Abort if there is nothing to compare (the weights could not be
+   ! normalised, nor the molecules superposed)
+   if (size(pair%atomset1) == 0 .or. size(pair%atomset2) == 0) then
+      error_code = ERROR_NO_COMPARED_ATOMS
+      return
    end if
 
    ! Collect atom types in a partition
@@ -205,10 +219,12 @@ subroutine set_bond_graphs(pair, error_code)
    type(molpair_t), intent(inout) :: pair
    integer(IK), intent(out) :: error_code
 
-   ! Reset bonds, with tolerance bond_tol (padding atoms never get bonds)
+   ! Reset bonds, with tolerance bond_tol (padding atoms never get bonds).
+   ! Dummy atoms have no covalent radius, so their bonds are kept from the
+   ! input: they are only used to pair the dummy atoms and are written out.
    if (rebond_flag) then
-      call bonds_from_atoms(pair%atoms1(1:pair%n_atom1), pair%bonds1)
-      call bonds_from_atoms(pair%atoms2(1:pair%n_atom2), pair%bonds2)
+      call rebond_atoms(pair%atoms1(1:pair%n_atom1), pair%bonds1)
+      call rebond_atoms(pair%atoms2(1:pair%n_atom2), pair%bonds2)
    end if
 
    ! With usebondtype_flag, reject invalid bond types between included
@@ -237,6 +253,19 @@ subroutine set_bond_graphs(pair, error_code)
       error_code = ERROR_TOO_MANY_FRAGMENTS
       return
    end if
+end subroutine
+
+subroutine rebond_atoms(atoms, bonds)
+! Replace bonds by the bonds perceived from geometry (bonds_from_atoms),
+! keeping the bonds of bonds to dummy atoms, which geometry cannot give.
+! Pass only the real atoms (not the padding atoms).
+   type(atom_t), dimension(:), intent(in) :: atoms
+   type(bond_t), dimension(:), allocatable, intent(inout) :: bonds
+   ! Local variables
+   type(bond_t), dimension(:), allocatable :: perceived
+
+   call bonds_from_atoms(atoms, perceived)
+   bonds = [perceived, dummy_bonds(atoms, bonds)]
 end subroutine
 
 subroutine set_coordinates(pair)
@@ -301,7 +330,8 @@ end subroutine
 subroutine set_stereo_tags(pair)
 ! Stereo tags of both molecules, from their unweighted coordinates
 ! (molecule 2 reflected with mirror_flag; translations do not change the
-! tags). With heavy_flag also those of all atoms, to repair the excluded
+! tags). When atoms are excluded from the search (hydrogens with
+! heavy_flag, dummy atoms) also those of all atoms, to repair the excluded
 ! atoms that complete_pair_mapping pairs by distance; the bond types of
 ! excluded atoms were never validated, so their bond graphs are untyped.
    type(molpair_t), intent(inout) :: pair
@@ -309,7 +339,7 @@ subroutine set_stereo_tags(pair)
    call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1)
    call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2)
 
-   if (heavy_flag) then
+   if (size(pair%atomset1) < pair%n_padding .or. size(pair%atomset2) < pair%n_padding) then
       call untyped_adjcs(pair%n_padding, pair%bonds1, pair%full_adjcs1)
       call untyped_adjcs(pair%n_padding, pair%bonds2, pair%full_adjcs2)
       call compute_stereo_tags(pair%full_adjcs1, pair%full_coords1, pair%full_stereo%tags1)
@@ -401,7 +431,7 @@ subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 ! Full permutation of all (padded) atoms from the mapping of the included
 ! atoms, pairing the excluded atoms in the frame of full_coords2r (see
 ! molecule::complete_mapping). When the pair has stereo tags of all atoms
-! (keepstereo_flag with heavy_flag), the centers that the pairing of the
+! (keepstereo_flag with excluded atoms), the centers that the pairing of the
 ! excluded atoms inverts are repaired (stereo_tags::fix_inverted_centers);
 ! the RMSD covers the included atoms only, so it does not change.
    type(molpair_t), intent(in) :: pair
@@ -431,6 +461,12 @@ subroutine stop_on_pair_error(pair, error_code)
 
    if (error_code == SUCCESS) then
       return
+   else if (error_code == ERROR_NO_COMPARED_ATOMS) then
+      if (size(pair%atomset1) == 0) then
+         write (error_unit, '(A)') 'First molecule has no atoms to compare (only dummy atoms, or hydrogens with -heavy)'
+      else
+         write (error_unit, '(A)') 'Second molecule has no atoms to compare (only dummy atoms, or hydrogens with -heavy)'
+      end if
    else if (error_code == ERROR_NOT_ISOMERS) then
       write (error_unit, '(A)') 'These molecules are not isomers'
    else if (error_code == ERROR_UNDEFINED_BOND_TYPE) then

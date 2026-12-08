@@ -264,7 +264,7 @@ print('det of the 3x3 block:', round(np.linalg.det(reflected_back.transform[:3, 
 # %% [markdown]
 # ## 11. Different numbers of hydrogens
 #
-# Molecules with different atoms are not isomers and cannot be compared. With `heavy_only=True` only the heavy atoms need to match: the smaller molecule is padded with padding atoms, so the mapping has `max(len(mol0), len(mol1))` entries, and `apply_to` puts a padding atom `X` on the line of each hydrogen without a partner.
+# Molecules with different atoms are not isomers and cannot be compared. With `heavy_only=True` only the heavy atoms need to match: the smaller molecule is padded with padding atoms, so the mapping has `max(len(mol0), len(mol1))` entries, and `apply_to` puts a padding atom `X` on the line of each hydrogen without a partner. Dummy atoms (`X`, `Du`) are handled the same way, without `heavy_only`: they are never compared, but are paired afterwards and follow the alignment, and their numbers may differ. Padding atoms are dummy atoms too.
 
 # %%
 # Example 11 - Ethoxide (ethanol without its hydroxyl hydrogen, atom 3)
@@ -466,4 +466,4 @@ for j in np.flatnonzero(plain.mapping != kept.mapping):
 # %% [markdown]
 # The lines that change partner are hydrogens of a methyl group and of the CH₂ group bonded to it: in the lowest-RMSD mapping both groups are paired in orders that invert their carbons. (Several mappings related by the symmetry of butane give practically the same RMSD, so which methyl group it is may vary.) With `keep_stereo=True` the methyl group is only rotated, which a torsion can do, and `kept.apply_to(mol1)` can be interpolated with `mol0` without flattening any carbon.
 #
-# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. With `heavy_only=True` the hydrogens paired after the search are kept consistent too.
+# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. The atoms paired after the search (dummy atoms, and hydrogens with `heavy_only=True`) are kept consistent too.
