@@ -75,19 +75,15 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
                stereo%tags1, stereo%tags2, mapping1)
       end if
 
-      ! A full register only accepts an assignment strictly better than its
-      ! last record; skip the insertion otherwise
-      if (register%n_record == size(register%records)) then
-         if (.not. (n_inverted < register%records(register%n_record)%mapdiff .or. &
-               (n_inverted == register%records(register%n_record)%mapdiff .and. &
-                total_dist < register%records(register%n_record)%mapdist))) then
-            register%overflow = .TRUE.
-            return
-         end if
+      ! Skip the search for a known permutation when the assignment would
+      ! not enter a full register
+      if (.not. fits_in_register(register, n_inverted, total_dist)) then
+         register%overflow = .TRUE.
+         return
       end if
 
-      call insert_record_mapping(register, mapping1, 1.0_RK, &
-            [1.0_RK, 0.0_RK, 0.0_RK, 0.0_RK], n_inverted, total_dist)
+      call insert_record_mapping(register, mapping1, [1.0_RK, 0.0_RK, 0.0_RK, 0.0_RK], &
+            n_inverted, total_dist)
       return
    end if
 
@@ -115,9 +111,9 @@ subroutine assign_atoms_global(coords1, coords2, cache_arrays, register, stereo)
 ! register is reset and filled with up to size(register%records) distinct
 ! assignments ranked by their sum of squared distances after superposition
 ! (mapdist), after the number of inverted centers (mapdiff) when stereo is
-! given; records(1) is the best one. Each record has freq = 1 and
-! steps = 1, and its rotation is left to the caller. No random trials are
-! made, so n_trial and total_steps are left at 0.
+! given; records(1) is the best one. Each record has freq = 1, and its
+! rotation is left to the caller. No random trials are made, so none is
+! counted: n_trial and total_steps are left at 0.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    type(register_t), intent(inout) :: register
@@ -134,10 +130,6 @@ subroutine assign_atoms_global(coords1, coords2, cache_arrays, register, stereo)
 
    ! Every node after the root (node 1)
    call recur_assign_atoms_global(coords1, coords2, cache_arrays, 2, this_map, register, stereo)
-
-   ! insert_record_mapping counts every insertion as a trial
-   register%n_trial = 0
-   register%total_steps = 0
 
    if (RUN_DEBUG_TESTS) then
       ! The first complete assignment always enters the empty register

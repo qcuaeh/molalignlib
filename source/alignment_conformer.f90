@@ -84,7 +84,8 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    integer(IK), dimension(:), allocatable :: mapping1, new_mapping
    real(RK), dimension(:,:), allocatable :: coords2r
    real(RK), dimension(4) :: rotation, total_rotation
-   real(RK) :: steps, mapdist, new_mapdist
+   real(RK) :: mapdist, new_mapdist
+   integer(IK) :: steps
    type(array_trees_t) :: cache_arrays
 
    allocate (coords2r(size(coords2, 1), size(coords2, 2)))
@@ -166,7 +167,8 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
          end do
 
          ! n_inverted is that of the last assignment, which is mapping1
-         call insert_record_mapping( register, mapping1, steps, total_rotation, n_inverted, mapdist)
+         call count_trial( register, steps)
+         call insert_record_mapping( register, mapping1, total_rotation, n_inverted, mapdist)
 
          ! Stop after max_trials trials
          if (register%n_trial >= max_trials) exit

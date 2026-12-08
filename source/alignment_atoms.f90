@@ -49,7 +49,8 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
    ! Local variables
    integer(IK), dimension(:), allocatable :: mapping1, new_mapping
    real(RK), dimension(:,:), allocatable :: coords2r
-   real(RK) :: mapdist, steps, rotation(4), total_rotation(4)
+   real(RK) :: mapdist, rotation(4), total_rotation(4)
+   integer(IK) :: steps
 
    allocate (coords2r(size(coords2, 1), size(coords2, 2)))
    allocate (mapping1(size(atomtypes%itemdir1)))
@@ -89,8 +90,9 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
       end do
 
       ! Record the local minimum
-      mapdist = sqrt( sqdistsum( mapping1, coords1, coords2r))
-      call insert_record_mapping( register, mapping1, steps, total_rotation, 0, mapdist)
+      mapdist = sqdistsum( mapping1, coords1, coords2r)
+      call count_trial( register, steps)
+      call insert_record_mapping( register, mapping1, total_rotation, 0, mapdist)
 
       ! Stop after max_trials trials
       if (register%n_trial >= max_trials) exit
