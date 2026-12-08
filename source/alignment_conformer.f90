@@ -15,6 +15,7 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module alignment_conformer
+use, intrinsic :: iso_fortran_env, only: output_unit
 use parameters
 use common_types
 use str_utils
@@ -233,9 +234,9 @@ subroutine print_stereo_plan( plan)
 ! between independent subtrees) and how many it leaves to the caller
    type(stereo_plan_t), intent(in) :: plan
 
-   write (stdout, '(A,I0,A,I0,A)') 'Stereo centers: ', plan%n_center, ' (', plan%n_open, ' open)'
-   write (stdout, '(A,I0)') 'Stereo centers not handled by the search: ', plan%n_unsupported
-   write (stdout, *)
+   write (output_unit, '(A,I0,A,I0,A)') 'Stereo centers: ', plan%n_center, ' (', plan%n_open, ' open)'
+   write (output_unit, '(A,I0)') 'Stereo centers not handled by the search: ', plan%n_unsupported
+   write (output_unit, *)
 end subroutine
 
 end module

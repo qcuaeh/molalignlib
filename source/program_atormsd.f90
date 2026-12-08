@@ -18,6 +18,7 @@
 !> @brief Program to calculate RMSDs between atom clusters
 !> @{
 program atormsd
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use str_utils
 use chemdata
@@ -40,7 +41,7 @@ implicit none
 character(:), allocatable :: title1, title2
 character(:), allocatable :: arg
 character(:), allocatable :: in_format, out_format
-character(LINE_LEN) :: posargs(2)
+character(MAX_LINE_LEN) :: posargs(2)
 type(atom_t), dimension(:), allocatable :: atoms1, atoms2
 type(bond_t), dimension(:), allocatable :: bonds1, bonds2
 type(bool_matrix), dimension(:), allocatable :: prunes
@@ -69,7 +70,7 @@ printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
 max_records = MAX_RECORDS_DEFAULT
-min_freq = ATO_FREQ_DEFAULT
+min_freq = MIN_FREQ_ATO_DEFAULT
 max_trials = MAX_TRIALS_DEFAULT
 prune_procedure => prune_none
 
@@ -124,10 +125,10 @@ end do
 
 select case (ipos)
 case (0)
-   write (stderr, '(A)') 'File paths are missing'
+   write (error_unit, '(A)') 'File paths are missing'
    stop
 case (1)
-   write (stderr, '(A)') 'Too few file paths'
+   write (error_unit, '(A)') 'Too few file paths'
    stop
 case (2)
    call open2read( trim(posargs(1)), in_format, in_unit)
@@ -137,7 +138,7 @@ case (2)
    call read_file( in_unit, in_format, title2, atoms2, bonds2)
    close (in_unit)
 case default
-   write (stderr, '(A)') 'Too many file paths'
+   write (error_unit, '(A)') 'Too many file paths'
    stop
 end select
 
@@ -159,7 +160,7 @@ if (remap_flag) then
       call optimize_mapping_atoms( pair%atomtypes, prunes, &
             pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
       if (error_code /= 0) then
-         write (stderr, '(A)') 'Error: Assignment failed'
+         write (error_unit, '(A)') 'Error: Assignment failed'
          stop
       end if
 
@@ -182,7 +183,7 @@ if (remap_flag) then
       call assign_atoms_pruned( pair%atomtypes, pair%wcoords1, pair%wcoords2, prunes, &
             mapping1, error_code)
       if (error_code /= 0) then
-         write (stderr, '(A)') 'Error: Assignment failed'
+         write (error_unit, '(A)') 'Error: Assignment failed'
          stop
       end if
 
@@ -213,14 +214,14 @@ end if
 contains
 
 subroutine print_usage()
-   write (stderr, '(A)') 'Usage: atormsd file1 file2 [options]'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Calculate the RMSD between two atom clusters.'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Files are read by extension (.xyz, .mol, .sdf or .mol2); a path that is'
-   write (stderr, '(A)') 'just a format name (e.g. xyz) reads standard input.'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Options:'
+   write (error_unit, '(A)') 'Usage: atormsd file1 file2 [options]'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Calculate the RMSD between two atom clusters.'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Files are read by extension (.xyz, .mol, .sdf or .mol2); a path that is'
+   write (error_unit, '(A)') 'just a format name (e.g. xyz) reads standard input.'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Options:'
    call print_option('-align', 'Align atoms to minimise the RMSD')
    call print_option('-remap', 'Remap atoms to minimise the RMSD')
    call print_option('-prune TOL', 'Prune atom pairs with tolerance TOL (Angstrom)')
@@ -229,7 +230,7 @@ subroutine print_usage()
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect cluster 2 (x -> -x) before comparison')
    call print_option('-minfreq N', 'Stop once the best solution is found N times (default: ' &
-         // str(ATO_FREQ_DEFAULT) // ')')
+         // str(MIN_FREQ_ATO_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &
          // str(MAX_TRIALS_DEFAULT) // ')')
    call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: ' &

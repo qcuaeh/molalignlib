@@ -17,6 +17,7 @@
 module adjacency
 ! Bond graphs as adjacency lists with bond types, and their comparison under
 ! an atom mapping
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use bond_types
 use common_types
@@ -341,7 +342,7 @@ subroutine adjmat_to_adjcs(adjmat, adjcs)
          if (adjmat(j, i) /= NO_BOND) then
             n_adj = n_adj + 1
             if (n_adj > MAX_COORDNUM) then
-               write (stderr, '(A,1X,I0,1X,A,1X,I0)') &
+               write (error_unit, '(A,1X,I0,1X,A,1X,I0)') &
                      'Coordination number of atom', i, &
                      'exceeds', MAX_COORDNUM
                stop

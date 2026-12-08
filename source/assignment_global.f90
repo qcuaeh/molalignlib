@@ -139,7 +139,7 @@ subroutine assign_atoms_global(coords1, coords2, cache_arrays, register, stereo)
    register%n_trial = 0
    register%total_steps = 0
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! The first complete assignment always enters the empty register
       if (register%n_record < 1) then
          error stop 'assign_atoms_global: no complete assignment was found'

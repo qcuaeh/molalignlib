@@ -18,6 +18,7 @@ module program_utils
 ! Utilities shared by the programs (atormsd, conformsd, isormsd) and not by
 ! the C bindings: command-line argument parsing and the lines of the option
 ! list
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 
 implicit none
@@ -49,19 +50,19 @@ subroutine read_posarg(arg, posargs)
    character(*), dimension(:), intent(inout) :: posargs
 
    if (arg(1:1) == '-') then
-      write (stderr, '(A,1X,A)') 'Unknown option:', arg
+      write (error_unit, '(A,1X,A)') 'Unknown option:', arg
       stop
    end if
 
    ipos = ipos + 1
 
    if (ipos > size(posargs)) then
-      write (stderr, '(A)') 'Too many arguments'
+      write (error_unit, '(A)') 'Too many arguments'
       stop
    end if
 
    if (len(arg) > len(posargs)) then
-      write (stderr, '(A,1X,I0,1X,A)') 'Arguments longer than', len(posargs), &
+      write (error_unit, '(A,1X,I0,1X,A)') 'Arguments longer than', len(posargs), &
             'characters are not supported'
       stop
    end if
@@ -93,14 +94,14 @@ subroutine get_optarg(option, optarg)
    iarg = iarg + 1
 
    if (iarg > command_argument_count()) then
-      write (stderr, '(A,1X,A,1X,A)') 'Option', option, 'requires an argument'
+      write (error_unit, '(A,1X,A,1X,A)') 'Option', option, 'requires an argument'
       stop
    else
       call get_command_argument(iarg, length=arglen)
       allocate (character(arglen) :: optarg)
       call get_command_argument(iarg, optarg)
       if (optarg(1:1) == '-') then
-         write (stderr, '(A,1X,A,1X,A)') 'Option', option, 'requires an argument'
+         write (error_unit, '(A,1X,A,1X,A)') 'Option', option, 'requires an argument'
          stop
       end if
    end if
@@ -124,11 +125,11 @@ subroutine int_read_optarg(option, optarg, min_value)
    call get_optarg(option, chararg)
    read (chararg, *, iostat=stat) optarg
    if (stat /= 0) then
-      write (stderr, '(A,1X,A,1X,A)') 'Option', option, 'requires an integer argument'
+      write (error_unit, '(A,1X,A,1X,A)') 'Option', option, 'requires an integer argument'
       stop
    end if
    if (optarg < min_value) then
-      write (stderr, '(A,1X,A,1X,A,1X,I0)') 'Option', option, &
+      write (error_unit, '(A,1X,A,1X,A,1X,I0)') 'Option', option, &
             'requires an integer argument of at least', min_value
       stop
    end if
@@ -143,7 +144,7 @@ subroutine real_read_optarg(option, optarg)
    call get_optarg(option, chararg)
    read (chararg, *, iostat=stat) optarg
    if (stat /= 0) then
-      write (stderr, '(A,1X,A,1X,A)') 'Option', option, 'requires a numeric argument'
+      write (error_unit, '(A,1X,A,1X,A)') 'Option', option, 'requires a numeric argument'
       stop
    end if
 end subroutine
@@ -155,7 +156,7 @@ subroutine print_option(head, desc)
    character(18) :: column
 
    column = head
-   write (stderr, '(2X,A,1X,A)') column, desc
+   write (error_unit, '(2X,A,1X,A)') column, desc
 end subroutine
 
 end module

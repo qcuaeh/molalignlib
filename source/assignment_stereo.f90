@@ -319,7 +319,7 @@ subroutine build_stereo_plan(cache_arrays, stereo, plan)
    call record_fix_nodes(cache_arrays, 1, dry_map, fix_node, feasible)
    if (.not. feasible) error stop 'build_stereo_plan: no feasible pair choice'
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       if (any(fix_node == 0)) error stop 'build_stereo_plan: some atom is never fixed'
    end if
 
@@ -616,7 +616,7 @@ subroutine assign_atoms_stereo(coords1, coords2, cache_arrays, plan, stereo, map
    mapdist = root_table%e(best)%dist
    n_inverted = root_table%e(best)%n_inverted
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
    block
       integer(IK) :: k, n_check
       if (.not. is_permutation(mapping1)) then
@@ -626,7 +626,7 @@ subroutine assign_atoms_stereo(coords1, coords2, cache_arrays, plan, stereo, map
       if (adjacencydiff(mapping1, cache_arrays%adjcs1, cache_arrays%adjcs2) /= 0) then
          error stop 'assign_atoms_stereo: assignment is not an isomorphism'
       end if
-      if (abs(mapdist - sqdistsum(mapping1, coords1, coords2)) > SQDIST_TOL) then
+      if (abs(mapdist - sqdistsum(mapping1, coords1, coords2)) > MAPDIST_TOL) then
          error stop 'assign_atoms_stereo: accumulated distance does not match the assignment'
       end if
       n_check = 0

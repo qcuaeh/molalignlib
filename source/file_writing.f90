@@ -15,6 +15,7 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module file_writing
+use, intrinsic :: iso_fortran_env, only: output_unit, error_unit
 use parameters
 use str_utils
 use permutation
@@ -55,7 +56,7 @@ subroutine check_out_format(option, out_format)
    case ('xyz', 'sdf', 'mol2')
       return
    case default
-      write (stderr, '(A,1X,A,1X,A,A,A)') 'Option', option, &
+      write (error_unit, '(A,1X,A,1X,A,A,A)') 'Option', option, &
             'requires an output format (xyz, sdf or mol2), not "', out_format, '"'
       stop
    end select
@@ -79,7 +80,7 @@ subroutine write_result(pair, full_coords2r, full_mapping1, out_format, title, l
    ! Local variables
    integer(IK) :: unit
 
-   unit = int(stdout, IK)
+   unit = int(output_unit, IK)
 
    if (coords_flag) then
       call set_coords(pair%atoms2, full_coords2r)
@@ -91,7 +92,7 @@ subroutine write_result(pair, full_coords2r, full_mapping1, out_format, title, l
       case ('mol2')
          call write_mol2(unit, title, pair%atoms2, pair%bonds2, full_mapping1)
       case default
-         write (stderr, '(A,A,A)') 'File format "', out_format, '" is not supported'
+         write (error_unit, '(A,A,A)') 'File format "', out_format, '" is not supported'
          stop
       end select
    else

@@ -15,6 +15,7 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module lap_hungarian
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 implicit none
 contains
@@ -51,7 +52,7 @@ real(RK) :: rmin
 integer(IK), allocatable  :: iw(:,:)
 
 if (n < 1 .or. m < 1) then
-   write(stderr, '(a, 2i8)') ' ** error in call to assndx; m, n = ', m, n
+   write(error_unit, '(a, 2i8)') ' ** error in call to assndx; m, n = ', m, n
    error stop
 end if
 

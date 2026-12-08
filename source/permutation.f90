@@ -16,6 +16,7 @@
 
 module permutation
 ! Atom permutations and partial permutations
+use, intrinsic :: iso_fortran_env, only: output_unit
 use parameters
 implicit none
 
@@ -75,9 +76,9 @@ subroutine print_permutation(permutation)
    integer(IK), dimension(:), intent(in) :: permutation
    integer(IK) :: i
 
-   write (stdout,'(I0)',advance='no') permutation(1)
+   write (output_unit,'(I0)',advance='no') permutation(1)
    do i = 2, size(permutation)
-      write (stdout,'(",",I0)',advance='no') permutation(i)
+      write (output_unit,'(",",I0)',advance='no') permutation(i)
    end do
 end subroutine
 
@@ -134,7 +135,7 @@ subroutine submap_add(submap, i1, i2)
    integer(IK), intent(in) :: i1, i2
    integer(IK) :: n
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
    block
       integer(IK) :: i
       do i = 1, submap%n_assigned

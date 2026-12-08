@@ -124,7 +124,7 @@ subroutine refine_hna_part(adjcs1, adjcs2, itemdir1, itemdir2, part, level)
    type(partition_node_t), pointer :: child_part
    integer(IK), dimension(:), allocatable :: signature
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! Existing children would be matched by signature and receive atoms
       ! a second time
       if (part%n_child /= 0) then
@@ -348,7 +348,7 @@ subroutine split_part_first(part, level, partner_pos)
    type(item_node_t), pointer :: item1, item2, partner
    integer(IK) :: pos
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! The searches expect exactly two children, the pair and the rest
       if (part%n_child /= 0) then
          error stop 'split_part_first: part is not a leaf'

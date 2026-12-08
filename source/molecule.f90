@@ -16,6 +16,7 @@
 
 module molecule
 ! Atoms and bonds of a molecule, atom selection and coordinate transforms
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use bond_types
 use error_codes
@@ -531,13 +532,13 @@ subroutine print_atoms(atoms)
    character(:), allocatable :: fmtstr
    type(atom_t) :: atom
 
-   write (stderr, '(A,2X,A,1X,A,4X,A,8X,A,8X,A,4X,A)') "idx", "sym", "type", &
+   write (error_unit, '(A,2X,A,1X,A,4X,A,8X,A,8X,A,4X,A)') "idx", "sym", "type", &
          "X","Y","Z"
 
    do i = 1, size(atoms)
       atom = atoms(i)
       fmtstr = '(I3,3X,A2,1X,I3,3(1X,f8.4),2X)'
-      write (stderr, fmtstr) i, element_symbol(atom%elnum), atom%group, atom%coords
+      write (error_unit, fmtstr) i, element_symbol(atom%elnum), atom%group, atom%coords
    end do
 end subroutine
 
@@ -547,10 +548,10 @@ subroutine print_bonds(bonds)
    ! Local variables
    integer(IK) :: i
 
-   write (stderr, '(a)') "atomidx1 atomidx2"
+   write (error_unit, '(a)') "atomidx1 atomidx2"
 
    do i = 1, size(bonds)
-      write (stderr, '(I3,2X,I3)') bonds(i)%atomidx1, bonds(i)%atomidx2
+      write (error_unit, '(I3,2X,I3)') bonds(i)%atomidx1, bonds(i)%atomidx2
    end do
 end subroutine
 

@@ -16,6 +16,7 @@
 
 module str_utils
 ! String conversions
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 implicit none
 private
@@ -95,7 +96,7 @@ function int_str(x) result(intval)
    read (x,*,iostat=stat) intval
    if (stat /= 0) then
       print *, x
-      write (stderr, '(A,A)') 'String is not an integer'
+      write (error_unit, '(A,A)') 'String is not an integer'
       stop
    end if
 end function

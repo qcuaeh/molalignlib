@@ -139,11 +139,11 @@ subroutine assign_atoms_local(coords1, coords2, cache_arrays, mapping1, total_di
    ! feasible, and the search tries every partner
    if (.not. feasible) error stop 'assign_atoms_local: no feasible assignment'
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! total_dist is accumulated branch by branch, separately from the pairs
       ! merged into best_map; both must describe the same assignment
       if (abs(total_dist - sqdistsum(best_map%subset(:best_map%n_assigned), best_map%mapping, &
-            coords1, coords2)) > SQDIST_TOL) then
+            coords1, coords2)) > MAPDIST_TOL) then
          error stop 'assign_atoms_local: accumulated distance does not match the assignment'
       end if
    end if

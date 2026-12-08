@@ -21,7 +21,7 @@ module indexed_list_types
 ! improves cache locality and avoids pointer chasing.
 !
 ! The searches rely on these invariants of a successful build, checked
-! during the conversion when DEBUG_TESTS is set (see also the checks in
+! during the conversion when RUN_DEBUG_TESTS is set (see also the checks in
 ! assignment_tree):
 !  - every part holds as many atoms of each molecule (it is even), so both
 !    molecules share its offset and count, a part with a single pair is a
@@ -34,7 +34,7 @@ module indexed_list_types
 !  - every array entry is written once by the conversion.
 ! The conversion numbers the assignment tree nodes in preorder, so a node
 ! always comes before its descendants.
-use, intrinsic :: iso_fortran_env, only: int64, real64
+use, intrinsic :: iso_fortran_env, only: int64, real64, output_unit
 use parameters
 use common_types
 use sorting
@@ -121,7 +121,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    integer(IK) :: n_item1, n_item2, n_node, n_link, n_partref
    integer(IK) :: item_idx, node_idx, partref_idx, link_idx
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! Both molecules are indexed up to n_atom
       if (size(adjcs1) /= size(adjcs2)) then
          error stop 'cache_trees: the molecules have different numbers of atoms'
@@ -142,7 +142,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    allocate(cache_arrays%parts(partition_tree%total_parts))
 
    ! Mark every part as not converted (see check_cache_arrays)
-   if (DEBUG_TESTS) cache_arrays%parts(:)%n_child = -1
+   if (RUN_DEBUG_TESTS) cache_arrays%parts(:)%n_child = -1
 
    item_idx = 0
    call convert_parts_recurse(partition_tree, cache_arrays, item_idx)
@@ -169,7 +169,7 @@ subroutine cache_trees(partition_tree, assignment_tree, adjcs1, adjcs2, cache_ar
    call convert_nodes_recurse(assignment_tree, cache_arrays, node_idx, partref_idx, link_idx, &
          cache_arrays%partial_combinations, cache_arrays%total_combinations)
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       call check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partref_idx)
    end if
 end subroutine
@@ -216,7 +216,7 @@ recursive subroutine count_assignment_tree(node, n_node, n_link, n_partref)
 end subroutine
 
 subroutine check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partref_idx)
-! DEBUG_TESTS checks of a finished conversion. The arrays are not zeroed
+! RUN_DEBUG_TESTS checks of a finished conversion. The arrays are not zeroed
 ! first, so an entry the conversion missed would hold garbage: the counts
 ! of written atoms, nodes, links and part references must match the
 ! allocated sizes, and every part must have been written (parts are stored
@@ -240,7 +240,7 @@ subroutine check_cache_arrays(cache_arrays, item_idx, node_idx, link_idx, partre
 end subroutine
 
 subroutine check_children_cover(cache_arrays, atomidcs)
-! DEBUG_TESTS: for one molecule (atomidcs is atomidcs1 or atomidcs2), the
+! RUN_DEBUG_TESTS: for one molecule (atomidcs is atomidcs1 or atomidcs2), the
 ! children of every part hold exactly the atoms of the part, each once, and
 ! the children of the root (part 1, which holds no atoms itself) hold every
 ! atom once. Otherwise atoms would be lost or assigned twice. owner(atom) is
@@ -298,7 +298,7 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
 
    part_idx = part%global_idx
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! An out-of-range index would write outside parts
       if (part_idx < 1 .or. part_idx > size(cache_arrays%parts)) then
          error stop 'convert_parts_recurse: part index out of range'
@@ -352,7 +352,7 @@ recursive subroutine convert_parts_recurse(part, cache_arrays, item_idx)
    child_part => part%first_child_part
    k = 0
    do while (associated(child_part))
-      if (DEBUG_TESTS) then
+      if (RUN_DEBUG_TESTS) then
          ! The searches read the children as a range of indices
          if (child_part%global_idx /= cache_arrays%parts(part_idx)%first_child_idx + k) then
             error stop 'convert_parts_recurse: the children of a part are not consecutive'
@@ -398,7 +398,7 @@ recursive subroutine convert_nodes_recurse(node, cache_arrays, node_idx, partref
    node_idx = node_idx + 1
    this_idx = node_idx
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       if (this_idx > 1) then
          ! The searches index parts with the split part of every non-root
          ! node, and assign_pair_to_children puts the chosen pair in its
@@ -481,21 +481,21 @@ subroutine print_assignment_tree_array(atomtypes, cache_arrays)
 
    allocate(is_last_child(size(cache_arrays%nodes)))
 
-   write(stdout, '(A)') '*'
+   write(output_unit, '(A)') '*'
    call print_assignment_node_array(atomtypes, cache_arrays, 1, 0, is_last_child)
-   write(stdout, *)
+   write(output_unit, *)
 
    if (cache_arrays%total_combinations < 1.0E+12) then
-      write(stdout, '(A,I0)') "Total combinations: ", int(cache_arrays%total_combinations, kind=int64)
+      write(output_unit, '(A,I0)') "Total combinations: ", int(cache_arrays%total_combinations, kind=int64)
    else
-      write(stdout, '(A,ES10.4)') "Total combinations: ", cache_arrays%total_combinations
+      write(output_unit, '(A,ES10.4)') "Total combinations: ", cache_arrays%total_combinations
    end if
    if (cache_arrays%partial_combinations < 1.0E+12) then
-      write(stdout, '(A,I0)') "Sum of partial combinations: ", int(cache_arrays%partial_combinations, kind=int64)
+      write(output_unit, '(A,I0)') "Sum of partial combinations: ", int(cache_arrays%partial_combinations, kind=int64)
    else
-      write(stdout, '(A,ES10.4)') "Sum of partial combinations: ", cache_arrays%partial_combinations
+      write(output_unit, '(A,ES10.4)') "Sum of partial combinations: ", cache_arrays%partial_combinations
    end if
-   write(stdout, *)
+   write(output_unit, *)
 end subroutine
 
 recursive subroutine print_assignment_node_array(atomtypes, cache_arrays, node_idx, depth, is_last_child)
@@ -514,22 +514,22 @@ recursive subroutine print_assignment_node_array(atomtypes, cache_arrays, node_i
       is_last_child(depth + 1) = (i == n_child)
       do j = 1, depth
          if (is_last_child(j)) then
-            write(stdout, '(A)', advance='no') "   "
+            write(output_unit, '(A)', advance='no') "   "
          else
-            write(stdout, '(A)', advance='no') "|  "
+            write(output_unit, '(A)', advance='no') "|  "
          end if
       end do
 
       if (is_last_child(depth + 1)) then
-         write(stdout, '(A)', advance='no') "'--"
+         write(output_unit, '(A)', advance='no') "'--"
       else
-         write(stdout, '(A)', advance='no') "|--"
+         write(output_unit, '(A)', advance='no') "|--"
       end if
 
       ! Element and size of the split part
       split_part_idx = cache_arrays%nodes(child_idx)%split_part_idx
       first_atom_idx = cache_arrays%atomidcs1(cache_arrays%parts(split_part_idx)%items_offset+1)
-      write(stdout, '(A,"*",I0)') &
+      write(output_unit, '(A,"*",I0)') &
          trim(atomic_symbols(atomtypes%parts(atomtypes%itemdir1(first_atom_idx))%elnum)), &
          cache_arrays%parts(split_part_idx)%n_item
 

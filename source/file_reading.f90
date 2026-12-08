@@ -21,6 +21,7 @@ module file_reading
 ! dropped too. The remaining atoms are renumbered consecutively in file
 ! order, so the atoms and bonds returned only hold real atoms and real
 ! bonds.
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use bond_types
 use str_utils
@@ -66,7 +67,7 @@ subroutine parse_label(label, elnum, group, is_dummy)
          elsym = normalized_label(:pos-1)
          group = int(normalized_label(pos:))
       else
-         write (stderr, '(A,1X,A)') 'Invalid atomic label:', normalized_label
+         write (error_unit, '(A,1X,A)') 'Invalid atomic label:', normalized_label
          stop
       end if
    end if
@@ -84,7 +85,7 @@ subroutine parse_label(label, elnum, group, is_dummy)
       end if
    end do
 
-   write (stderr, '(A,1X,A)') 'Unknown element symbol:', elsym
+   write (error_unit, '(A,1X,A)') 'Unknown element symbol:', elsym
    stop
 end subroutine
 
@@ -228,7 +229,7 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
    end do
 
    if (n_real == 0) then
-      write (stderr, '(A)') 'File contains no atoms'
+      write (error_unit, '(A)') 'File contains no atoms'
       stop
    end if
 
@@ -244,7 +245,7 @@ subroutine drop_dummies(fmtname, atoms, is_dummy, bonds, is_bond)
       a1 = bonds(i)%atomidx1
       a2 = bonds(i)%atomidx2
       if (a1 < 1 .or. a1 > n_atom .or. a2 < 1 .or. a2 > n_atom) then
-         write (stderr, '(A,1X,A)') 'Bond to a nonexistent atom in', fmtname
+         write (error_unit, '(A,1X,A)') 'Bond to a nonexistent atom in', fmtname
          stop
       end if
       if (newidx(a1) == 0 .or. newidx(a2) == 0) cycle
@@ -264,7 +265,7 @@ subroutine check_read(stat, fmtname)
    character(*), intent(in) :: fmtname
 
    if (stat /= 0) then
-      write (stderr, '(A)') 'Invalid ' // fmtname // ' format'
+      write (error_unit, '(A)') 'Invalid ' // fmtname // ' format'
       stop
    end if
 end subroutine
@@ -300,7 +301,7 @@ subroutine find_exact_line(unit, fmtname, marker)
    integer(IK), intent(in) :: unit
    character(*), intent(in) :: fmtname, marker
    ! Local variables
-   character(LINE_LEN) :: buffer
+   character(MAX_LINE_LEN) :: buffer
 
    do
       call read_line(unit, fmtname, buffer)
@@ -313,7 +314,7 @@ subroutine check_atom_count(n_atom)
    integer(IK), intent(in) :: n_atom
 
    if (n_atom <= 0) then
-      write (stderr, '(A)') 'File contains no atoms'
+      write (error_unit, '(A)') 'File contains no atoms'
       stop
    end if
 end subroutine
@@ -352,7 +353,7 @@ subroutine set_sdf_bond(bond, atomidx1, atomidx2, number, is_bond)
    if (is_bond) then
       bond%bondtype = sdf_bondtype(number)
       if (bond%bondtype < 0) then
-         write (stderr, '(A)') 'Invalid MOL/SDF bond type'
+         write (error_unit, '(A)') 'Invalid MOL/SDF bond type'
          stop
       end if
    end if
@@ -375,7 +376,7 @@ subroutine read_file(unit, in_format, title, atoms, bonds)
    case ('mol2')
       call read_file_mol2(unit, title, atoms, bonds)
    case default
-      write (stderr, '(A,A,A)') 'File format "', in_format, '" is not supported'
+      write (error_unit, '(A,A,A)') 'File format "', in_format, '" is not supported'
       stop
    end select
 end subroutine
@@ -387,8 +388,8 @@ subroutine read_file_xyz(unit, title, atoms, bonds)
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
    character(*), parameter :: FMTNAME = 'XYZ'
-   character(WORD_LEN) :: label
-   character(LINE_LEN) :: buffer
+   character(MAX_WORD_LEN) :: label
+   character(MAX_LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy
    logical(LK), dimension(0) :: is_bond
    integer(IK) :: i, n_atom, stat
@@ -423,7 +424,7 @@ subroutine read_file_mol(unit, title, atoms, bonds)
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
    character(*), parameter :: FMTNAME = 'MOL'
-   character(LINE_LEN) :: buffer
+   character(MAX_LINE_LEN) :: buffer
    logical(LK) :: is_v3000
 
    ! Read header block (3 lines)
@@ -451,7 +452,7 @@ subroutine read_file_sdf(unit, title, atoms, bonds)
    type(atom_t), dimension(:), allocatable, intent(out) :: atoms
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
-   character(LINE_LEN) :: buffer
+   character(MAX_LINE_LEN) :: buffer
    integer(IK) :: stat
 
    ! Read the molecule using MOL format reader
@@ -464,7 +465,7 @@ subroutine read_file_sdf(unit, title, atoms, bonds)
          ! End of file reached, this is acceptable here
          exit
       else if (stat > 0) then
-         write (stderr, '(A)') 'Reading SDF property data'
+         write (error_unit, '(A)') 'Reading SDF property data'
          stop
       end if
       if (trim(buffer) == '$$$$') then
@@ -482,8 +483,8 @@ subroutine read_v2000_format(unit, counts_line, atoms, bonds)
    ! Local variables
    character(*), parameter :: FMTNAME = 'MOL/SDF'
    real(RK) :: coords(3)
-   character(WORD_LEN) :: label
-   character(LINE_LEN) :: buffer
+   character(MAX_WORD_LEN) :: label
+   character(MAX_LINE_LEN) :: buffer
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
    integer(IK) :: atomidx1, atomidx2, bondtype
    integer(IK) :: n_atom, n_bond, stat, i
@@ -527,10 +528,10 @@ subroutine read_v3000_format(unit, counts_line, atoms, bonds)
    type(bond_t), dimension(:), allocatable, intent(out) :: bonds
    ! Local variables
    character(*), parameter :: FMTNAME = 'MOL/SDF'
-   character(LINE_LEN) :: buffer
+   character(MAX_LINE_LEN) :: buffer
    ! Index field of an atom or bond line, read and discarded. It must not be
    ! read into buffer, which is the internal file being read.
-   character(LINE_LEN) :: entry_id
+   character(MAX_LINE_LEN) :: entry_id
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
    real(RK) :: coords(3)
    integer(IK) :: n_atom, n_bond, stat, i, pos
@@ -603,8 +604,8 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
    ! Local variables
    character(*), parameter :: FMTNAME = 'MOL2'
    real(RK) :: coords(3)
-   character(WORD_LEN) :: label, typestr
-   character(LINE_LEN) :: buffer
+   character(MAX_WORD_LEN) :: label, typestr
+   character(MAX_LINE_LEN) :: buffer
    character(:), allocatable :: token
    logical(LK), dimension(:), allocatable :: is_dummy, is_bond
    integer(IK) :: n_atom, n_bond, stat
@@ -685,7 +686,7 @@ subroutine read_file_mol2(unit, title, atoms, bonds)
          if (is_bond(i)) then
             bonds(i)%bondtype = mol2_bondtype(typestr)
             if (bonds(i)%bondtype < 0) then
-               write (stderr, '(A)') 'Invalid MOL2 bond type'
+               write (error_unit, '(A)') 'Invalid MOL2 bond type'
                stop
             end if
          end if

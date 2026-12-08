@@ -27,6 +27,10 @@ public leasteigvec
 
 integer(IK), parameter :: max_iter = 100  ! Maximum number of Jacobi iterations
 
+! Convergence tolerance of the Jacobi eigensolver (use 1E-6 in single
+! precision)
+real(RK), parameter :: JACOBI_TOL = 1E-10
+
 contains
 
 function leasteigval(A)
@@ -53,7 +57,7 @@ function leasteigval(A)
       end do
       off_diag_norm = sqrt(2.0_RK * off_diag_norm)
 
-      if (off_diag_norm < CONV_TOL) exit
+      if (off_diag_norm < JACOBI_TOL) exit
 
       threshold = off_diag_norm / (4.0_RK * sqrt(real(4, RK)))
 
@@ -100,7 +104,7 @@ function leasteigvec(A)
       end do
       off_diag_norm = sqrt(2.0_RK * off_diag_norm)
 
-      if (off_diag_norm < CONV_TOL) exit
+      if (off_diag_norm < JACOBI_TOL) exit
 
       threshold = off_diag_norm / (4.0_RK * sqrt(real(4, RK)))
 

@@ -36,6 +36,7 @@ module pair_setup
 ! They read the run options from flags (heavy_flag, massweight_flag,
 ! mirror_flag, align_flag, rebond_flag, usebondtype_flag, keepstereo_flag,
 ! remap_flag), which the caller must set first.
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use common_types
 use chemdata
@@ -431,21 +432,21 @@ subroutine stop_on_pair_error(pair, error_code)
    if (error_code == SUCCESS) then
       return
    else if (error_code == ERROR_NOT_ISOMERS) then
-      write (stderr, '(A)') 'These molecules are not isomers'
+      write (error_unit, '(A)') 'These molecules are not isomers'
    else if (error_code == ERROR_UNDEFINED_BOND_TYPE) then
-      write (stderr, '(A)') 'Bonds of undefined type cannot be compared (see -usebondtype)'
+      write (error_unit, '(A)') 'Bonds of undefined type cannot be compared (see -usebondtype)'
    else if (error_code == ERROR_INVALID_BOND_TYPE) then
-      write (stderr, '(A)') 'Invalid bond type between compared atoms'
+      write (error_unit, '(A)') 'Invalid bond type between compared atoms'
    else if (error_code == ERROR_TOO_MANY_FRAGMENTS) then
       if (pair%n_frag1 > pair%max_frags) then
-         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frag1, &
+         write (error_unit, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frag1, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
       else
-         write (stderr, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frag2, &
+         write (error_unit, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frag2, &
                'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
       end if
    else if (error_code == ERROR_ATOM_TYPE_MISMATCH) then
-      write (stderr, '(A)') 'Atoms do not match'
+      write (error_unit, '(A)') 'Atoms do not match'
    else
       error stop 'stop_on_pair_error: unexpected error code'
    end if

@@ -62,6 +62,12 @@ public get_mapping
 public collect_leaf_assignments
 public assign_node_atoms
 public clear_node_dirs
+public MAPDIST_TOL
+
+! Tolerance of the assignment searches for sums of squared distances
+! (mapdist): slack added to the distance budget of the pruned search, and
+! rounding allowed when debug checks compare accumulated distances
+real(RK), parameter :: MAPDIST_TOL = 1E-6
 
 contains
 
@@ -120,8 +126,8 @@ subroutine get_mapping(cache_arrays, atom_map, mapping1)
 ! every atom of the tree has been assigned, so every entry of
 ! atom_map%mapping is defined and it can be copied as it is (see
 ! permutation::partmap_t). A full subset means a complete map because
-! submap_add rejects repeated atoms under DEBUG_TESTS.
-! Under DEBUG_TESTS the map must also be an isomorphism of the bond graphs
+! submap_add rejects repeated atoms under RUN_DEBUG_TESTS.
+! Under RUN_DEBUG_TESTS the map must also be an isomorphism of the bond graphs
 ! of cache_arrays, bond types included. The searches combine the choices of
 ! independent subtrees freely, which is only sure to give an isomorphism
 ! when the atoms of every split part are equivalent under automorphisms;
@@ -130,7 +136,7 @@ subroutine get_mapping(cache_arrays, atom_map, mapping1)
    type(partmap_t), intent(in) :: atom_map
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       if (atom_map%n_assigned /= size(atom_map%mapping)) then
          error stop 'get_mapping: assignment is incomplete'
       end if
@@ -138,7 +144,7 @@ subroutine get_mapping(cache_arrays, atom_map, mapping1)
 
    mapping1 = atom_map%mapping
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       if (.not. is_permutation(mapping1)) then
          error stop 'get_mapping: assignment is not a permutation'
       end if
@@ -228,7 +234,7 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
       if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) return
       cache_arrays%atomidcs1(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
-      if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, write_link_idx))
+      if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, write_link_idx))
       cache_arrays%itemdir1_entries(item_idx, write_link_idx) = child_idx
    end do
 
@@ -259,7 +265,7 @@ subroutine update_hna_part(cache_arrays, part_idx, read_link_idx, write_link_idx
       if (n_filled(child_pos) > cache_arrays%parts(child_idx)%n_item) return
       cache_arrays%atomidcs2(cache_arrays%parts(child_idx)%items_offset + n_filled(child_pos)) = item_idx
 
-      if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, write_link_idx))
+      if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, write_link_idx))
       cache_arrays%itemdir2_entries(item_idx, write_link_idx) = child_idx
    end do
 
@@ -293,8 +299,8 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
    ! Chosen pair to the first child
    cache_arrays%atomidcs1(cache_arrays%parts(child_part1)%items_offset + 1) = chosen_item1
    cache_arrays%atomidcs2(cache_arrays%parts(child_part1)%items_offset + 1) = chosen_item2
-   if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(chosen_item1, first_link_idx))
-   if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(chosen_item2, first_link_idx))
+   if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(chosen_item1, first_link_idx))
+   if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(chosen_item2, first_link_idx))
    cache_arrays%itemdir1_entries(chosen_item1, first_link_idx) = child_part1
    cache_arrays%itemdir2_entries(chosen_item2, first_link_idx) = child_part1
 
@@ -305,7 +311,7 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
          item_idx = cache_arrays%atomidcs1(items_offset + i)
          target_idx = target_idx + 1
          cache_arrays%atomidcs1(target_idx) = item_idx
-         if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, first_link_idx))
+         if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir1_entries(item_idx, first_link_idx))
          cache_arrays%itemdir1_entries(item_idx, first_link_idx) = child_part2
       end if
    end do
@@ -316,7 +322,7 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
          item_idx = cache_arrays%atomidcs2(items_offset + i)
          target_idx = target_idx + 1
          cache_arrays%atomidcs2(target_idx) = item_idx
-         if (DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, first_link_idx))
+         if (RUN_DEBUG_TESTS) call check_dir_unset(cache_arrays%itemdir2_entries(item_idx, first_link_idx))
          cache_arrays%itemdir2_entries(item_idx, first_link_idx) = child_part2
       end if
    end do
@@ -325,7 +331,7 @@ subroutine assign_pair_to_children(cache_arrays, split_part_idx, first_link_idx,
 end subroutine
 
 subroutine check_dir_unset(entry)
-! DEBUG_TESTS: every atom is placed once per link, and the links of a node
+! RUN_DEBUG_TESTS: every atom is placed once per link, and the links of a node
 ! are cleared after every pair choice, so a vertex directory entry is still
 ! 0 when it is written. A nonzero entry means a missed clear, links that
 ! overlap, or an atom repeated in a part; its stale part would silently
@@ -358,7 +364,7 @@ subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_it
    integer(IK) :: link_idx, part_idx, first_link, last_link
    integer(IK) :: j
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
    block
       integer(IK) :: split_part_idx
       split_part_idx = cache_arrays%nodes(node_idx)%split_part_idx
@@ -379,7 +385,7 @@ subroutine assign_node_atoms(cache_arrays, node_idx, chosen_item1_idx, chosen_it
    call assign_pair_to_children(cache_arrays, cache_arrays%nodes(node_idx)%split_part_idx, &
          first_link, chosen_item1_idx, chosen_item2_idx, atom_map)
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! The searches only clear links first_link..last_link, so the last link
       ! must have no parts, or its writes to the next link would survive the
       ! reset

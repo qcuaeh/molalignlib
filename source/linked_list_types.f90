@@ -32,7 +32,7 @@ module linked_list_types
 ! of the part in the array form. Assignment trees need no counters: the array
 ! form numbers their nodes and links while converting them.
 !
-! DEBUG_TESTS checks only guard misuse that would otherwise go unnoticed,
+! RUN_DEBUG_TESTS checks only guard misuse that would otherwise go unnoticed,
 ! such as deleting a tree from a node other than its root. A null pointer
 ! argument needs no check: it stops the program at its first use.
 use parameters
@@ -162,7 +162,7 @@ function signature_equivalence(signature1, signature2) result(equiv)
    integer(IK), dimension(:), intent(in) :: signature1, signature2
    logical(LK) :: equiv
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! An unsorted signature would differ from an equal multiset, and the
       ! part being refined would silently get two children for one signature
       if (.not. (is_sorted(signature1) .and. is_sorted(signature2))) then
@@ -336,7 +336,7 @@ subroutine delete_assignment_tree(root_node)
 ! parts are preserved.
    type(assignment_node_t), pointer, intent(inout) :: root_node
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! A node does not know its parent, so deleting a subtree would leave
       ! the parent pointing to freed memory
       if (.not. root_node%is_root) then
@@ -406,7 +406,7 @@ subroutine delete_part_tree(partition_tree)
 ! Delete a whole part tree and its shared counter
    type(partition_node_t), pointer, intent(inout) :: partition_tree
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
       ! Only the root owns the shared counter: freeing it from another part
       ! would leave the rest of the tree pointing to freed memory
       if (associated(partition_tree%parent_part)) then

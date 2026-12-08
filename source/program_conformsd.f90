@@ -18,6 +18,7 @@
 !> @brief Program to calculate RMSDs between conformers
 !> @{
 program conformsd
+use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
 use str_utils
 use chemdata
@@ -40,7 +41,7 @@ implicit none
 character(:), allocatable :: title1, title2
 character(:), allocatable :: arg
 character(:), allocatable :: in_format1, in_format2, out_format
-character(LINE_LEN) :: posargs(2)
+character(MAX_LINE_LEN) :: posargs(2)
 type(atom_t), dimension(:), allocatable :: atoms1, atoms2
 type(bond_t), dimension(:), allocatable :: bonds1, bonds2
 type(molpair_t) :: pair
@@ -73,7 +74,7 @@ printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
 max_records = MAX_RECORDS_DEFAULT
-min_freq = CONFO_FREQ_DEFAULT
+min_freq = MIN_FREQ_CONFO_DEFAULT
 max_trials = MAX_TRIALS_DEFAULT
 max_frags = MAX_FRAGS_DEFAULT
 bond_tol = BOND_TOL_DEFAULT
@@ -140,10 +141,10 @@ end do
 
 select case (ipos)
 case (0)
-   write (stderr, '(A)') 'File paths are missing'
+   write (error_unit, '(A)') 'File paths are missing'
    stop
 case (1)
-   write (stderr, '(A)') 'Too few file paths'
+   write (error_unit, '(A)') 'Too few file paths'
    stop
 case (2)
    call open2read( trim(posargs(1)), in_format1, in_unit)
@@ -153,7 +154,7 @@ case (2)
    call read_file( in_unit, in_format2, title2, atoms2, bonds2)
    close (in_unit)
 case default
-   write (stderr, '(A)') 'Too many file paths'
+   write (error_unit, '(A)') 'Too many file paths'
    stop
 end select
 
@@ -163,7 +164,7 @@ if (rebond_flag) usebondtype_flag = .FALSE.
 
 ! The stereo search has no branch-and-bound version
 if (keepstereo_flag .and. prune_flag) then
-   write (stderr, '(A)') 'Options -keepstereo and -prune are incompatible'
+   write (error_unit, '(A)') 'Options -keepstereo and -prune are incompatible'
    stop
 end if
 
@@ -196,7 +197,7 @@ if (remap_flag) then
                pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
       end if
       if (error_code /= 0) then
-         write (stderr, '(A)') 'These molecules are not conformers'
+         write (error_unit, '(A)') 'These molecules are not conformers'
          stop
       end if
 
@@ -223,7 +224,7 @@ if (remap_flag) then
                pair%wcoords1, pair%wcoords2, mapping1, error_code)
       end if
       if (error_code /= 0) then
-         write (stderr, '(A)') 'These molecules are not conformers'
+         write (error_unit, '(A)') 'These molecules are not conformers'
          stop
       end if
       call repair_pair_mapping( pair, mapping1)
@@ -248,7 +249,7 @@ else
 
    ! Abort if bonds do not match
    if (adjacencydiff( mapping1, pair%adjcs1, pair%adjcs2) > 0) then
-      write (stderr, '(A)') 'Bonds do not match'
+      write (error_unit, '(A)') 'Bonds do not match'
       stop
    end if
 
@@ -264,15 +265,15 @@ subroutine print_usage()
    character(4) :: bond_tol_str
 
    write (bond_tol_str, '(F4.2)') BOND_TOL_DEFAULT
-   write (stderr, '(A)') 'Usage: conformsd file1 file2 [options]'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Calculate the symmetry-corrected RMSD between two molecular conformers.'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Files are read by extension (.xyz, .mol, .sdf or .mol2); a path that is'
-   write (stderr, '(A)') 'just a format name (e.g. sdf) reads standard input. XYZ files have no'
-   write (stderr, '(A)') 'bonds, so use -rebond with them.'
-   write (stderr, '(A)') ''
-   write (stderr, '(A)') 'Options:'
+   write (error_unit, '(A)') 'Usage: conformsd file1 file2 [options]'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Calculate the symmetry-corrected RMSD between two molecular conformers.'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Files are read by extension (.xyz, .mol, .sdf or .mol2); a path that is'
+   write (error_unit, '(A)') 'just a format name (e.g. sdf) reads standard input. XYZ files have no'
+   write (error_unit, '(A)') 'bonds, so use -rebond with them.'
+   write (error_unit, '(A)') ''
+   write (error_unit, '(A)') 'Options:'
    call print_option('-align', 'Align atoms to minimise the RMSD')
    call print_option('-remap', 'Remap atoms to minimise the RMSD')
    call print_option('-rebond', 'Derive connectivity from interatomic distances')
@@ -286,7 +287,7 @@ subroutine print_usage()
    call print_option('-keepstereo', 'Keep the handedness of sp3 centers (e.g. no swapped CH3/CH2 hydrogens)')
    call print_option('-prune', 'Branch-and-bound pruning of the assignment search (not with -keepstereo)')
    call print_option('-minfreq N', 'Convergence threshold of the stochastic search (default: ' &
-         // str(CONFO_FREQ_DEFAULT) // ')')
+         // str(MIN_FREQ_CONFO_DEFAULT) // ')')
    call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &
          // str(MAX_TRIALS_DEFAULT) // ')')
    call print_option('-maxfrags N', 'Maximum number of molecular fragments per molecule (default: ' &

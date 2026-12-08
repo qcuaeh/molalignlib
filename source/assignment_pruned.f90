@@ -274,7 +274,7 @@ end subroutine
 subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, mapdist)
 ! Optimal assignment at fixed orientation with branch-and-bound pruning. On
 ! entry mapdist is an upper bound of the optimal distance (from
-! assign_atoms_greedy or a previous assignment); SQDIST_TOL is added so the
+! assign_atoms_greedy or a previous assignment); MAPDIST_TOL is added so the
 ! assignment that attains it is not pruned. On exit mapdist is the optimal
 ! sum of squared distances.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
@@ -286,7 +286,7 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
    type(partmap_t) :: best_map
    logical(LK) :: success
 
-   total_budget = mapdist + SQDIST_TOL
+   total_budget = mapdist + MAPDIST_TOL
 
    call submap_init(best_map, cache_arrays%n_atom)
 
@@ -298,25 +298,25 @@ subroutine assign_atoms_local_pruned(coords1, coords2, cache_arrays, mapping1, m
    call recur_assign_atoms_local_pruned(coords1, coords2, cache_arrays, 1, total_budget, &
          best_map, mapdist, success)
 
-   ! Only fails if SQDIST_TOL does not cover the rounding of the budget
+   ! Only fails if MAPDIST_TOL does not cover the rounding of the budget
    ! (the budget is the distance of a feasible assignment, or huge)
    if (.not. success) error stop 'Assignment failed'
 
-   if (DEBUG_TESTS) then
+   if (RUN_DEBUG_TESTS) then
    block
       integer(IK), dimension(:), allocatable :: check_mapping
       real(RK) :: check_dist
       ! mapdist is accumulated branch by branch, separately from the pairs
       ! merged into best_map; both must describe the same assignment
       if (abs(mapdist - sqdistsum(best_map%subset(:best_map%n_assigned), best_map%mapping, &
-            coords1, coords2)) > SQDIST_TOL) then
+            coords1, coords2)) > MAPDIST_TOL) then
          error stop 'assign_atoms_local_pruned: accumulated distance does not match the assignment'
       end if
       ! An invalid lower bound (estimate_unassigned_lower_bound) would prune
       ! the optimum and return a worse assignment without failing; the
       ! unpruned search must reach the same distance
       call assign_atoms_local(coords1, coords2, cache_arrays, check_mapping, check_dist)
-      if (abs(mapdist - check_dist) > SQDIST_TOL) then
+      if (abs(mapdist - check_dist) > MAPDIST_TOL) then
          error stop 'assign_atoms_local_pruned: pruning lost the optimal assignment'
       end if
    end block

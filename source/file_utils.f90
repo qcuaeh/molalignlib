@@ -15,6 +15,7 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module file_utils
+use, intrinsic :: iso_fortran_env, only: input_unit, error_unit
 use parameters
 use bond_types
 use str_utils
@@ -48,7 +49,7 @@ subroutine split_path(path, dirname, filename)
       dirname = path(:pos-1)
       filename = path(pos+1:)
       if (len(filename) == 0) then
-         write (stderr, '(A,1X,A)') 'Invalid path'
+         write (error_unit, '(A,1X,A)') 'Invalid path'
          stop
       end if
    else
@@ -67,7 +68,7 @@ subroutine split_filename(filename, basename, extension)
       basename = filename(:pos-1)
       extension = filename(pos+1:)
       if (len(basename) == 0 .or. len(extension) == 0) then
-         write (stderr, '(A,1X,A)') 'Invalid file name', filename
+         write (error_unit, '(A,1X,A)') 'Invalid file name', filename
          stop
       end if
    else
@@ -78,7 +79,7 @@ end subroutine
 
 subroutine open2read(path, extension, unit)
 ! Open path for reading and return its extension. A path without a base
-! name (e.g. 'xyz') returns the stdin unit.
+! name (e.g. 'xyz') returns the standard input unit (input_unit).
    character(*), intent(in) :: path
    character(:), allocatable, intent(out) :: extension
    integer(IK), intent(out) :: unit
@@ -90,13 +91,13 @@ subroutine open2read(path, extension, unit)
    call split_filename(filename, basename, extension)
 
    if (basename == '') then
-      unit = stdin
+      unit = input_unit
       return
    end if
 
    open(newunit=unit, file=path, action='read', status='old', iostat=stat)
    if (stat /= 0) then
-      write (stderr, '(A,1X,A,1X,A)') 'opening', path, 'for reading'
+      write (error_unit, '(A,1X,A,1X,A)') 'opening', path, 'for reading'
       stop
    end if
 end subroutine

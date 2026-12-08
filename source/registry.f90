@@ -18,6 +18,7 @@ module registry
 ! Registry of the distinct local minima found by the stochastic search,
 ! or of the best assignments found by the exhaustive conformer search,
 ! ranked by adjacency difference and then by squared distance
+use, intrinsic :: iso_fortran_env, only: output_unit
 use parameters
 use permutation
 use adjacency
@@ -457,26 +458,26 @@ subroutine print_records(register)
    integer(IK) :: i
 
    line = repeat('-', 39)
-   write (stdout, '(2x,a,4x,a,5x,a,4x,a,5x,a,6x,a)') '#', 'Freq', 'Steps', 'Δadj', 'Δxyz'
-   write (stdout, '(a)') line
+   write (output_unit, '(2x,a,4x,a,5x,a,4x,a,5x,a,6x,a)') '#', 'Freq', 'Steps', 'Δadj', 'Δxyz'
+   write (output_unit, '(a)') line
    do i = 1, register%n_record
       record = register%records(i)
-      write (stdout, '(i3,4x,i4,4x,f5.1,3x,i4,4x,f8.4)') &
+      write (output_unit, '(i3,4x,i4,4x,f5.1,3x,i4,4x,f8.4)') &
          i, record%freq, record%steps, record%mapdiff, record%mapdist
    end do
-   write (stdout, '(a)') line
+   write (output_unit, '(a)') line
 
-   write (stdout, *)
-   write (stdout, '(a,1x,i0)') 'Random trials:', register%n_trial
-   write (stdout, '(a,1x,i0)') 'Minimization steps:', register%total_steps
+   write (output_unit, *)
+   write (output_unit, '(a,1x,i0)') 'Random trials:', register%n_trial
+   write (output_unit, '(a,1x,i0)') 'Minimization steps:', register%total_steps
 
    if (register%overflow) then
-      write (stdout, '(a,1x,i0)') 'Visited local minima: >', register%n_record
+      write (output_unit, '(a,1x,i0)') 'Visited local minima: >', register%n_record
    else
-      write (stdout, '(a,1x,i0)') 'Visited local minima:', register%n_record
+      write (output_unit, '(a,1x,i0)') 'Visited local minima:', register%n_record
    end if
 
-   write (stdout, *)
+   write (output_unit, *)
 end subroutine
 
 end module

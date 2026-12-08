@@ -15,15 +15,38 @@
 ! along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 module parameters
-use, intrinsic :: iso_fortran_env, only: stdin => input_unit
-use, intrinsic :: iso_fortran_env, only: stdout => output_unit
-use, intrinsic :: iso_fortran_env, only: stderr => error_unit
 use kinds
 
 implicit none
 
+! Displayed decimal places
+integer(IK), parameter :: DECIMAL_PLACES = 6
+
+! Maximum character string lengths
+integer(IK), parameter :: MAX_WORD_LEN = 64
+integer(IK), parameter :: MAX_LINE_LEN = 1024
+
+! Maximum coordination number
+integer(IK), parameter :: MAX_COORDNUM = 10
+
+! Default bond perception tolerance (Angstrom)
+real(RK), parameter :: BOND_TOL_DEFAULT = 0.4_RK
+
+! Default maximum number of recorded solutions
+integer(IK), parameter :: MAX_RECORDS_DEFAULT = 1
+! Default maximum number of random trials
+integer(IK), parameter :: MAX_TRIALS_DEFAULT = 10000
+
+! Default maximum number of molecular fragments (connected components of
+! the bond graph of the included atoms) allowed by conformsd
+integer(IK), parameter :: MAX_FRAGS_DEFAULT = 1
+
+! Default minimum mapping frequencies
+integer(IK), parameter :: MIN_FREQ_ATO_DEFAULT = 10
+integer(IK), parameter :: MIN_FREQ_CONFO_DEFAULT = 100
+
 ! Enable internal consistency checks
-logical(LK), parameter :: DEBUG_TESTS = .FALSE.
+logical(LK), parameter :: RUN_DEBUG_TESTS = .FALSE.
 
 ! Search strategy for conformer alignment. By default it is chosen from the
 ! ratio of total to partial assignment combinations of the assignment tree:
@@ -41,40 +64,5 @@ logical(LK), parameter :: FORCE_STOCHASTIC = .FALSE.
 ! 2*TOPOLOGY_DEPTH + 1 atoms are detected.
 logical(LK), parameter :: USE_TOPOLOGY_CLASSES = .TRUE.
 integer(IK), parameter :: TOPOLOGY_DEPTH = 4
-
-! Convergence tolerance of the Jacobi eigensolver (use 1E-6 in single
-! precision)
-real(RK), parameter :: CONV_TOL = 1E-10
-
-! Slack added to the distance budget of the pruned assignment search
-real(RK), parameter :: SQDIST_TOL = 1E-6
-
-! Character string lengths
-integer(IK), parameter :: WORD_LEN = 64
-integer(IK), parameter :: LINE_LEN = 1024
-
-! Maximum coordination number
-integer(IK), parameter :: MAX_COORDNUM = 10
-
-! Default bond perception tolerance (Angstrom): with -rebond two atoms are
-! bonded when closer than the sum of their covalent radii plus this value
-! (see molecule::bonds_from_atoms; changed with -bondtol)
-real(RK), parameter :: BOND_TOL_DEFAULT = 0.4_RK
-
-! Default maximum number of recorded solutions
-integer(IK), parameter :: MAX_RECORDS_DEFAULT = 1
-! Default maximum number of random trials
-integer(IK), parameter :: MAX_TRIALS_DEFAULT = 10000
-
-! Default maximum number of molecular fragments (connected components of
-! the bond graph of the included atoms) allowed by conformsd
-integer(IK), parameter :: MAX_FRAGS_DEFAULT = 1
-
-! Default mapping frequencies
-integer(IK), parameter :: ATO_FREQ_DEFAULT = 10
-integer(IK), parameter :: CONFO_FREQ_DEFAULT = 100
-
-! Displayed decimal places
-integer(IK), parameter :: DECIMAL_PLACES = 6
 
 end module

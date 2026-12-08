@@ -335,7 +335,7 @@ subroutine fix_inverted_centers(types1, adjcs1, adjcs2, tags1, tags2, coords1, c
          mapping1(best_p) = mapping1(best_q)
          mapping1(best_q) = mp
          n_fixed = n_fixed + 1
-         if (DEBUG_TESTS) then
+         if (RUN_DEBUG_TESTS) then
             if (is_inverted(i, adjcs1, adjcs2, tags1, tags2, mapping1)) then
                error stop 'fix_inverted_centers: a transposition did not cure the center'
             end if
