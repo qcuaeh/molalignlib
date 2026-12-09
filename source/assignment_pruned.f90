@@ -27,6 +27,15 @@ module assignment_pruned
 ! compared exactly as distances are; the lower bound of the rest is (0,
 ! the distance bound), valid because inversions are never negative. The
 ! greedy assignment is a valid budget once its inversions are counted.
+!
+! The greedy assignment must avoid inversions to be useful with stereo: a
+! budget of k > 0 inversions admits every branch with fewer than k, whatever
+! its distance, so it prunes almost nothing. The plain greedy descent
+! ignores the centers and inverts some in nearly every orientation, so with
+! checks the descent pairs the first atom of each split part, as the
+! searches do, which lets it check the centers along the path, and takes the
+! partner that inverts the fewest centers checked at the node, then adds the
+! least distance (recur_assign_atoms_greedy_stereo).
 use parameters
 use permutation
 use euclidean
@@ -112,25 +121,98 @@ recursive subroutine recur_assign_atoms_greedy(coords1, coords2, cache_arrays, &
    end do
 end subroutine
 
+recursive subroutine recur_assign_atoms_greedy_stereo(coords1, coords2, cache_arrays, &
+      node_idx, greedy_map, n_inverted, feasible, checks)
+! Greedy descent of the assignment tree that keeps the handedness: the
+! first atom of every split part is paired with the partner whose choice
+! inverts the fewest centers checked at the node and, among those, adds the
+! least distance (the pairs it fixes, including those of the refinement).
+! The pairs of the path are kept on checks%images, so the inversions are
+! counted exactly as in the searches and added to n_inverted. There is no
+! backtracking: the choices below are not looked at, and if a node has no
+! feasible choice the descent stops with feasible false.
+   real(RK), intent(in) :: coords1(:,:), coords2(:,:)
+   type(array_trees_t), intent(inout) :: cache_arrays
+   integer(IK), intent(in) :: node_idx
+   type(partmap_t), intent(inout) :: greedy_map
+   integer(IK), intent(inout) :: n_inverted
+   logical(LK), intent(out) :: feasible
+   type(stereo_checks_t), intent(inout) :: checks
+
+   integer(IK) :: i, j, child_node_idx, n_before, n_after, best_j, inv, best_inv
+   real(RK) :: dist, best_dist
+   logical(LK) :: choice_feasible
+
+   feasible = .TRUE.
+
+   do i = 1, size(cache_arrays%nodes(node_idx)%child_indices)
+      child_node_idx = cache_arrays%nodes(node_idx)%child_indices(i)
+      n_before = greedy_map%n_assigned
+
+      ! Partner of the first atom with the lowest (inversions, distance)
+      ! at this node
+      best_j = 0
+      best_inv = huge(best_inv)
+      best_dist = huge(best_dist)
+      do j = 1, cache_arrays%parts(cache_arrays%nodes(child_node_idx)%split_part_idx)%n_item
+         call assign_node_atoms(cache_arrays, child_node_idx, 1, j, greedy_map, choice_feasible)
+         if (choice_feasible) then
+            n_after = greedy_map%n_assigned
+            dist = sqdistsum(greedy_map%subset(n_before+1:n_after), greedy_map%mapping, coords1, coords2)
+            checks%images(greedy_map%subset(n_before+1:n_after)) = &
+                  greedy_map%mapping(greedy_map%subset(n_before+1:n_after))
+            inv = count_checked(checks, cache_arrays, child_node_idx)
+            checks%images(greedy_map%subset(n_before+1:n_after)) = 0
+            ! The first feasible choice is kept even if its distance does
+            ! not compare below huge (e.g. NaN coordinates)
+            if (best_j == 0 .or. cost_lt(inv, dist, best_inv, best_dist)) then
+               best_j = j
+               best_inv = inv
+               best_dist = dist
+            end if
+         end if
+         greedy_map%n_assigned = n_before
+         call clear_node_dirs(cache_arrays, child_node_idx)
+      end do
+
+      if (best_j == 0) then
+         feasible = .FALSE.
+         return
+      end if
+
+      ! Replay the chosen pair and descend with its pairs on the path
+      call assign_node_atoms(cache_arrays, child_node_idx, 1, best_j, greedy_map, choice_feasible)
+      n_after = greedy_map%n_assigned
+      checks%images(greedy_map%subset(n_before+1:n_after)) = &
+            greedy_map%mapping(greedy_map%subset(n_before+1:n_after))
+      n_inverted = n_inverted + best_inv
+      call recur_assign_atoms_greedy_stereo(coords1, coords2, cache_arrays, child_node_idx, &
+            greedy_map, n_inverted, feasible, checks)
+      checks%images(greedy_map%subset(n_before+1:n_after)) = 0
+      call clear_node_dirs(cache_arrays, child_node_idx)
+      if (.not. feasible) return
+   end do
+end subroutine
+
 subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist, checks, n_inverted)
 ! Greedy assignment (see recur_assign_atoms_greedy); mapdist is its sum of
 ! squared distances. If the greedy descent reaches a pair choice the tree
 ! cannot refine, mapping1 is all zeros and mapdist is huge, so that
 ! assign_atoms_local_pruned, which takes mapdist as its budget, prunes
 ! nothing and still finds the optimal assignment.
-! With checks, n_inverted is the number of checked centers it inverts (huge
-! with mapdist). The greedy choices need not pair the first atom of each
-! split part, so the fixing nodes of the checks do not apply: the centers
-! are counted on the complete mapping.
+! With checks, the descent avoids inversions (recur_assign_atoms_greedy_stereo)
+! and n_inverted is the number of checked centers it inverts (huge with
+! mapdist).
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
    type(array_trees_t), intent(inout) :: cache_arrays
    integer(IK), dimension(:), allocatable, intent(out) :: mapping1
    real(RK), intent(out) :: mapdist
-   type(stereo_checks_t), intent(in), optional :: checks
+   type(stereo_checks_t), intent(inout), optional :: checks
    integer(IK), intent(out), optional :: n_inverted
    ! Local variables
    type(partmap_t) :: greedy_map
    logical(LK) :: feasible
+   integer(IK) :: greedy_inv
 
    call submap_init(greedy_map, cache_arrays%n_atom)
 
@@ -138,7 +220,18 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
    call collect_leaf_assignments(cache_arrays, 1, greedy_map)
 
    ! Descend from the root node
-   call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, 1, greedy_map, feasible)
+   greedy_inv = 0
+   if (present(checks)) then
+      checks%images = 0
+      checks%images(greedy_map%subset(:greedy_map%n_assigned)) = &
+            greedy_map%mapping(greedy_map%subset(:greedy_map%n_assigned))
+      greedy_inv = count_checked(checks, cache_arrays, 1)
+      call recur_assign_atoms_greedy_stereo(coords1, coords2, cache_arrays, 1, greedy_map, &
+            greedy_inv, feasible, checks)
+      checks%images = 0
+   else
+      call recur_assign_atoms_greedy(coords1, coords2, cache_arrays, 1, greedy_map, feasible)
+   end if
 
    if (.not. feasible) then
       allocate (mapping1(cache_arrays%n_atom))
@@ -152,9 +245,12 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
 
    call get_mapping(cache_arrays, greedy_map, mapping1)
 
-   if (present(n_inverted)) then
-      n_inverted = 0
-      if (present(checks)) n_inverted = count_checked_all(checks, cache_arrays, mapping1)
+   if (present(n_inverted)) n_inverted = greedy_inv
+
+   if (RUN_DEBUG_TESTS .and. present(checks)) then
+      if (greedy_inv /= count_checked_all(checks, cache_arrays, mapping1)) then
+         error stop 'assign_atoms_greedy: counted inversions do not match the assignment'
+      end if
    end if
 end subroutine
 
