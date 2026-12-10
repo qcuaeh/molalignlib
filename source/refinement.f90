@@ -57,16 +57,17 @@ use linked_list_types
 use indexed_list_types
 use error_codes
 use topology_classes
+use stereo_tags
 implicit none
 private
 public refine_hna_partition
 public build_cache_arrays
 public delete_hna_chain
 
-! Stereo nesting (build_cache_arrays with nest_tags; Alternative A of the
-! stereo design note). A tagged center of molecule 1 whose members (the
-! center and its neighbours) would be fixed in sibling subtrees is an open
-! center, which the plain search cannot check. With nesting, after the path
+! Stereo nesting (build_cache_arrays with nest_stereo; Alternative A of the
+! stereo design note). A tagged center or E/Z unit of molecule 1 (see
+! stereo_tags) whose members would be fixed in sibling subtrees is open,
+! and the plain search cannot check it. With nesting, after the path
 ! of a split part has been built (split_dependent_parts), every part that is
 ! still a leaf in the candidate list being processed, or in a list that
 ! encloses it, and that holds a member of a center with a member among the
@@ -81,8 +82,9 @@ public delete_hna_chain
 
 type :: nest_t
    logical(LK) :: on = .FALSE.
-   ! Tags of molecule 1 (nonzero for centers)
-   integer(IK), dimension(:), allocatable :: tags1
+   ! For every atom of molecule 1, the checked atoms (stereo_anchor) whose
+   ! members include it
+   type(int_list), dimension(:), allocatable :: anchors_of
    ! Parts nested
    integer(IK) :: n_nested = 0
 end type
@@ -591,7 +593,7 @@ end subroutine
 
 subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_branch_parts)
 ! Add to new_branch_parts (the candidates of the path just built) every part
-! that is still a leaf in lists and holds a member of a tagged center with a
+! that is still a leaf in lists and holds a member of a center or unit with a
 ! member among the atoms the path moved (those whose part changed since
 ! leaf_before) (see nest_t)
    type(adjc_t), dimension(:), intent(in) :: adjcs1
@@ -605,18 +607,16 @@ subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_b
    logical(LK), dimension(size(adjcs1)) :: marked
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: part
-   integer(IK) :: a, j, l
+   integer(IK) :: a, l
 
    call leaf_parts_of_atoms(hna_chain, leaf_after)
 
-   ! Centers with a member moved by the path
+   ! Centers and units (by their checked atom) with a member moved by the
+   ! path
    marked = .FALSE.
    do a = 1, size(adjcs1)
       if (leaf_after(a) == leaf_before(a)) cycle
-      if (nest%tags1(a) /= 0) marked(a) = .TRUE.
-      do j = 1, adjcs1(a)%n_adj
-         if (nest%tags1(adjcs1(a)%list(j)) /= 0) marked(adjcs1(a)%list(j)) = .TRUE.
-      end do
+      marked(nest%anchors_of(a)%u) = .TRUE.
    end do
    if (.not. any(marked)) return
 
@@ -638,20 +638,15 @@ subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_b
 contains
 
    function holds_member(part) result(holds)
-   ! Whether part holds a marked center or a neighbour of one
+   ! Whether part holds a member of a marked center or unit
       type(partition_node_t), intent(in) :: part
       logical(LK) :: holds
       type(item_node_t), pointer :: item
-      integer(IK) :: q, k
 
       holds = .TRUE.
       item => part%first_item1
       do while (associated(item))
-         q = item%idx
-         if (marked(q)) return
-         do k = 1, adjcs1(q)%n_adj
-            if (marked(adjcs1(q)%list(k))) return
-         end do
+         if (any(marked(nest%anchors_of(item%idx)%u))) return
          item => item%next_item
       end do
       holds = .FALSE.
@@ -674,7 +669,7 @@ contains
 
 end subroutine
 
-subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code, nest_tags, n_nested)
+subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code, nest_stereo, n_nested)
 ! Self-consistent HNA partition (build_schna_chain) and assignment tree
 ! (build_assignment_tree) of both molecules, in the array form used by the
 ! searches (assignment_tree and the search modules). The linked lists are
@@ -693,14 +688,14 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! that the graphs are not isomorphic. With USE_TOPOLOGY_CLASSES it starts
 ! from the atom types split by topological invariants (topology_classes),
 ! which are the same in isomorphic graphs.
-! With nest_tags (the stereo tags of molecule 1), parts coupled by a tagged
-! center are nested (see nest_t); n_nested returns how many parts the last
-! build nested.
+! With nest_stereo (the stereo tags of the graphs), parts coupled by a
+! tagged center or E/Z unit of molecule 1 are nested (see nest_t); n_nested
+! returns how many parts the last build nested.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
-   integer(IK), dimension(:), intent(in), optional :: nest_tags
+   type(stereo_t), intent(in), optional :: nest_stereo
    integer(IK), intent(out), optional :: n_nested
    ! Local variables
    type(level_chain_t), pointer :: hna_chain
@@ -708,11 +703,22 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
    type(build_choices_t) :: choices
    type(partition_t) :: start_classes
    type(nest_t) :: nest
-   integer(IK) :: n_build, k
+   integer(IK) :: n_build, k, a
+   integer(IK), dimension(:), allocatable :: members
 
-   if (present(nest_tags)) then
+   if (present(nest_stereo)) then
       nest%on = .TRUE.
-      nest%tags1 = nest_tags
+      allocate (nest%anchors_of(size(adjcs1)))
+      do k = 1, size(adjcs1)
+         allocate (nest%anchors_of(k)%u(0))
+      end do
+      do a = 1, size(adjcs1)
+         if (.not. stereo_anchor(a, nest_stereo)) cycle
+         members = stereo_members(a, adjcs1, nest_stereo)
+         do k = 1, size(members)
+            nest%anchors_of(members(k))%u = [nest%anchors_of(members(k))%u, a]
+         end do
+      end do
    end if
 
    if (USE_TOPOLOGY_CLASSES) then

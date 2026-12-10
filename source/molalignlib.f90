@@ -301,24 +301,36 @@ subroutine molalignlib_conformsd(                                   &
 !   c_bond_tol     : bond detection tolerance (only used, and required, when
 !                    c_rebond_flag is true; no default)
 !   c_usebondtype_flag: use the bond types in the HNA refinement. Types
-!                    are compared literally, as labels, and never
-!                    interpreted. Ignored when c_rebond_flag is true
-!                    (perceived bonds are untyped).
-!   c_keepstereo_flag: keep the handedness of the sp3 centers (see
+!                    are compared literally, as labels; only
+!                    c_keepstereo_flag gives a meaning to 2, am and ax.
+!                    Ignored when c_rebond_flag is true (perceived bonds
+!                    are untyped).
+!   c_keepstereo_flag: keep the configuration of the stereo elements (see
 !                    stereo_tags): the assignment search prefers mappings
-!                    that invert no center, e.g. that never exchange two
-!                    hydrogens of a methyl or methylene group in a way that
-!                    an interpolation between the structures could only
-!                    follow through a planar geometry (the tree is built
-!                    with nesting and the searches check the centers along
-!                    the path; see assignment_tree).
-!                    The isomer solutions, and the atoms paired after the
-!                    search (dummy atoms, and hydrogens with c_heavy_flag),
-!                    are kept by a search over the symmetries of the first
+!                    that change none. The handedness of sp3 centers is
+!                    kept, e.g. two hydrogens of a methyl or methylene group
+!                    are never exchanged in a way that an interpolation
+!                    between the structures could only follow through a
+!                    planar geometry; so is the ligand
+!                    arrangement of polyhedral centers (square planar,
+!                    seesaw, trigonal bipyramidal, square pyramidal,
+!                    octahedral, trigonal prismatic: cis/trans, fac/mer);
+!                    and with c_usebondtype_flag the E/Z configuration of
+!                    double bonds (bond types 2 and am) and cumulenes and
+!                    the sense of chiral axes (allenes, and single bonds
+!                    labelled ax) are kept the same way (the tree is built
+!                    with nesting and the searches check the elements
+!                    along the path; see assignment_tree).
+!                    The atoms paired after the search (dummy atoms, and
+!                    hydrogens with c_heavy_flag) are kept by a search
+!                    over the symmetries of the first
 !                    molecule (pair_setup, stereo_repair). With
 !                    c_align_flag the records are ranked by the number of
-!                    centers inverted, then by RMSD. Only used with
+!                    elements changed, then by RMSD. Only used with
 !                    c_remap_flag. Can be combined with c_prune_flag.
+!                    Without c_align_flag the result is re-paired by that
+!                    search in the frame where its RMSD is computed, with
+!                    or without c_keepstereo_flag.
 !   c_prune_flag   : branch-and-bound pruning of the assignment search of
 !                    each orientation (assignment_pruned). Off by default.
 !   c_min_freq, c_max_trials : convergence frequency and maximum number of

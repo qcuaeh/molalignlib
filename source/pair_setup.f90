@@ -24,7 +24,8 @@ module pair_setup
 !
 ! With keepstereo_flag and remap_flag, prepare_bonded_pair also tags the
 ! sp3 centers of both molecules (see stereo_tags), including those that
-! keep a single excluded neighbour (a CH seen without its hydrogen). The
+! keep a single excluded neighbour (a CH seen without its hydrogen), and
+! with usebondtype_flag the E/Z configuration of their double bonds. The
 ! searches use the tags of the included atoms; repair_pair_mapping then
 ! keeps the handedness of the results that did not come from a stereo
 ! search (the isomer solutions), and complete_pair_mapping that of the
@@ -59,6 +60,7 @@ public prepare_bonded_pair
 public check_atom_order
 public superpose_pair
 public repair_pair_mapping
+public tag_pair_graphs
 public complete_pair_mapping
 public stop_on_pair_error
 
@@ -343,22 +345,91 @@ subroutine set_stereo_tags(pair)
 ! types of excluded atoms were never validated, so their bond graphs are
 ! untyped. The tags of the included atoms then count the excluded
 ! neighbours, so that a center with a single one (CH) is tagged too (see
-! stereo_tags::compute_stereo_tags).
+! stereo_tags::compute_stereo_tags). The units of all atoms (double bonds,
+! cumulenes, hindered axes) are those between included atoms, with the
+! excluded neighbours of their ends (so that the hydrogens of a =CH2 end,
+! which the search does not see, are paired keeping the configuration).
    type(molpair_t), intent(inout) :: pair
+   integer(IK), dimension(:), allocatable :: partner1, partner2, axis1, axis2, kind1, kind2
 
    if (size(pair%atomset1) < pair%n_padding .or. size(pair%atomset2) < pair%n_padding) then
       call untyped_adjcs(pair%n_padding, pair%bonds1, pair%full_adjcs1)
       call untyped_adjcs(pair%n_padding, pair%bonds2, pair%full_adjcs2)
-      call compute_stereo_tags(pair%full_adjcs1, pair%full_coords1, pair%full_stereo%tags1)
-      call compute_stereo_tags(pair%full_adjcs2, pair%full_coords2, pair%full_stereo%tags2)
       pair%n_hidden1 = pair%full_adjcs1(pair%atomset1)%n_adj - pair%adjcs1%n_adj
       pair%n_hidden2 = pair%full_adjcs2(pair%atomset2)%n_adj - pair%adjcs2%n_adj
-      call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1, n_hidden=pair%n_hidden1)
-      call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2, n_hidden=pair%n_hidden2)
-   else
-      call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1)
-      call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2)
+
+      call candidate_units(pair%adjcs1, partner1, axis1, kind1, pair%n_hidden1)
+      call candidate_units(pair%adjcs2, partner2, axis2, kind2, pair%n_hidden2)
+      pair%full_stereo%partner1 = full_index(partner1, pair%atomset1)
+      pair%full_stereo%partner2 = full_index(partner2, pair%atomset2)
+      pair%full_stereo%axis1 = full_index(axis1, pair%atomset1)
+      pair%full_stereo%axis2 = full_index(axis2, pair%atomset2)
+      pair%full_stereo%kind1 = full_value(kind1, pair%atomset1)
+      pair%full_stereo%kind2 = full_value(kind2, pair%atomset2)
+      call compute_stereo_tags(pair%full_adjcs1, pair%full_coords1, pair%full_stereo, 1_IK)
+      call compute_stereo_tags(pair%full_adjcs2, pair%full_coords2, pair%full_stereo, 2_IK)
    end if
+
+   call tag_pair_graphs(pair, pair%adjcs1, pair%adjcs2, pair%stereo)
+
+contains
+
+   function full_index(atom_of, atomset) result(full)
+   ! An atom index per included atom (partner or axis neighbour, 0 for
+   ! none), moved to full indices on both sides
+      integer(IK), dimension(:), intent(in) :: atom_of, atomset
+      integer(IK), dimension(pair%n_padding) :: full
+      integer(IK) :: i
+
+      full = 0
+      do i = 1, size(atom_of)
+         if (atom_of(i) /= 0) full(atomset(i)) = atomset(atom_of(i))
+      end do
+   end function
+
+   function full_value(value_of, atomset) result(full)
+   ! A value per included atom (the kind of a unit), at its full index
+      integer(IK), dimension(:), intent(in) :: value_of, atomset
+      integer(IK), dimension(pair%n_padding) :: full
+
+      full = 0
+      full(atomset) = value_of
+   end function
+
+end subroutine
+
+subroutine candidate_units(adjcs, partner, axis, kind, n_hidden)
+! The two-ended units of adjcs (stereo_tags::stereo_units: double bonds,
+! cumulenes, hindered axes), or none without usebondtype_flag
+   type(adjc_t), dimension(:), intent(in) :: adjcs
+   integer(IK), dimension(:), allocatable, intent(out) :: partner, axis, kind
+   integer(IK), dimension(:), intent(in), optional :: n_hidden
+
+   if (usebondtype_flag) then
+      call stereo_units(adjcs, partner, axis, kind, n_hidden)
+   else
+      allocate (partner(size(adjcs)), axis(size(adjcs)), kind(size(adjcs)))
+      partner = 0
+      axis = 0
+      kind = 0
+   end if
+end subroutine
+
+subroutine tag_pair_graphs(pair, adjcs1, adjcs2, stereo)
+! Stereo tags (tetrahedral and polyhedral centers and, with
+! usebondtype_flag, units) of the included atoms for the bond graphs
+! adjcs1 and adjcs2 of pair: its own
+! graphs, or graphs edited to agree with each other
+! (alignment_isomer::refine_isomer_records), where the atoms whose bonds
+! were edited get no tag (see stereo_tags::compute_stereo_tags)
+   type(molpair_t), intent(in) :: pair
+   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
+   type(stereo_t), intent(out) :: stereo
+
+   call candidate_units(adjcs1, stereo%partner1, stereo%axis1, stereo%kind1, pair%n_hidden1)
+   call candidate_units(adjcs2, stereo%partner2, stereo%axis2, stereo%kind2, pair%n_hidden2)
+   call compute_stereo_tags(adjcs1, pair%coords1, stereo, 1_IK, pair%adjcs1, pair%n_hidden1)
+   call compute_stereo_tags(adjcs2, pair%coords2, stereo, 2_IK, pair%adjcs2, pair%n_hidden2)
 end subroutine
 
 subroutine check_atom_order(pair, error_code)
@@ -426,7 +497,7 @@ subroutine repair_pair_mapping(pair, mapping1, n_left)
    ! Local variables
    real(RK) :: fit_rotquat(4)
    real(RK), dimension(:,:), allocatable :: fit_coords2
-   integer(IK), dimension(:), allocatable :: tags1, tags2
+   type(stereo_t) :: stereo
    integer(IK) :: n_fixed, n_unfixed
 
    n_unfixed = 0
@@ -435,12 +506,9 @@ subroutine repair_pair_mapping(pair, mapping1, n_left)
    if (.not. allocated(pair%stereo%tags1) .and. align_flag) return
 
    if (allocated(pair%stereo%tags1)) then
-      tags1 = pair%stereo%tags1
-      tags2 = pair%stereo%tags2
+      stereo = pair%stereo
    else
-      allocate (tags1(size(mapping1)), tags2(size(mapping1)))
-      tags1 = 0
-      tags2 = 0
+      call empty_stereo(size(mapping1), stereo)
    end if
 
    if (align_flag) then
@@ -450,7 +518,7 @@ subroutine repair_pair_mapping(pair, mapping1, n_left)
       fit_coords2 = pair%coords2
    end if
 
-   call repair_by_symmetry(pair%atomtypes%itemdir1, pair%adjcs1, pair%adjcs2, tags1, tags2, &
+   call repair_by_symmetry(pair%atomtypes%itemdir1, pair%adjcs1, pair%adjcs2, stereo, &
          pair%coords1, fit_coords2, mapping1, n_fixed, n_unfixed, weights=pair%weights1, &
          always=.not. align_flag)
 
@@ -461,8 +529,8 @@ subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 ! Full permutation of all (padded) atoms from the mapping of the included
 ! atoms, pairing the excluded atoms in the frame of full_coords2r (see
 ! molecule::complete_mapping). When the pair has stereo tags of all atoms
-! (keepstereo_flag with excluded atoms), the centers that the pairing of the
-! excluded atoms inverts are repaired by a search over the symmetries of
+! (keepstereo_flag with excluded atoms), the centers and E/Z units that the
+! pairing of the excluded atoms inverts are repaired by a search over the symmetries of
 ! molecule 1 that keep the images of the included atoms (stereo_repair);
 ! the RMSD covers the included atoms only, so it does not change. A center
 ! with a single excluded neighbour is kept by the search itself (see
@@ -485,8 +553,7 @@ subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
       fixed = .FALSE.
       fixed(pair%atomset1) = .TRUE.
       call repair_by_symmetry(pair%atoms1%elnum, pair%full_adjcs1, pair%full_adjcs2, &
-            pair%full_stereo%tags1, pair%full_stereo%tags2, pair%full_coords1, full_coords2r, &
-            full_mapping1, n_fixed, n_unfixed, fixed)
+            pair%full_stereo, pair%full_coords1, full_coords2r, full_mapping1, n_fixed, n_unfixed, fixed)
    end if
 end subroutine
 

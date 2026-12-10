@@ -47,8 +47,8 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
 ! found so far is inserted in register (ranked by mapdiff, then by mapdist;
 ! ties keep the earlier assignment first), so the search yields as many
 ! ranked candidates as the register holds. mapdiff is 0, or with stereo the
-! number of centers the assignment inverts (stereo_tags::count_inverted_centers,
-! on the bond graphs of cache_arrays). The rotation of the records is not
+! number of centers and E/Z units the assignment inverts
+! (stereo_tags::count_inverted_stereo, on the bond graphs of cache_arrays). The rotation of the records is not
 ! set here. Pair choices that the tree cannot refine (see
 ! assignment_tree::assign_node_atoms) are skipped.
    real(RK), intent(in) :: coords1(:,:), coords2(:,:)
@@ -71,8 +71,7 @@ recursive subroutine recur_assign_atoms_global(coords1, coords2, cache_arrays, &
 
       n_inverted = 0
       if (present(stereo)) then
-         n_inverted = count_inverted_centers(cache_arrays%adjcs1, cache_arrays%adjcs2, &
-               stereo%tags1, stereo%tags2, mapping1)
+         n_inverted = count_inverted_stereo(cache_arrays%adjcs1, cache_arrays%adjcs2, stereo, mapping1)
       end if
 
       ! Skip the search for a known permutation when the assignment would

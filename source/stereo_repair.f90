@@ -31,11 +31,17 @@ module stereo_repair
 ! at fixed orientation of molecule 1 onto a copy of itself that carries
 ! molecule 2 pulled back through M:
 !   coordinates  copy(j) = coords2(M(j))
-!   tags         copy(j) = sgn(pi_j) * tags2(M(j)), where pi_j sends the
-!                position of each neighbour of j in adjcs1(j) to that of its
-!                image in adjcs2(M(j)); 0 if M does not keep the bonds of j
-! so that the check of center c under sigma is the check of c under
-! M o sigma (the parities of the two neighbour permutations multiply). The
+!   stereo       copy(j) = the configuration of molecule 2 at M(j),
+!                expressed in the order of the adjacency list of j
+!                (stereo_tags::pull_back_stereo: sgn(pi_j) * tags2(M(j))
+!                for a tetrahedral center, sA * sB * tags2(M(j)) for the
+!                end of a unit, whose partner and axis are pulled back too,
+!                and the vertices of the images of the neighbours of j for
+!                a polyhedral center; nothing where M does not keep the
+!                bonds of j)
+! so that the check of atom c under sigma is the check of c under M o sigma
+! (the signs of the substituent permutations of sigma and M multiply, and
+! the vertices compose). The
 ! tree is built with nesting on the tags of molecule 1, so every center is
 ! checked (see assignment_tree), and the result inverts the fewest centers
 ! of all the mappings M o sigma and, among those, has the least weighted
@@ -62,19 +68,20 @@ public repair_by_symmetry
 
 contains
 
-subroutine repair_by_symmetry(types1, adjcs1, adjcs2, tags1, tags2, coords1, coords2, &
+subroutine repair_by_symmetry(types1, adjcs1, adjcs2, stereo, coords1, coords2, &
       mapping1, n_fixed, n_left, fixed, weights, always)
 ! Replace mapping1 by the mapping mapping1 o sigma that inverts the fewest
-! centers and then has the least sum of squared distances, weighted by
+! centers and E/Z units and then has the least sum of squared distances, weighted by
 ! weights (of molecule 1) if given (see the module header). types1 are the
 ! atom types of molecule 1 (equal types may be exchanged); coords2 must be
 ! in the frame of coords1 in which the distances count. Without always, a
 ! mapping that inverts no center is returned unchanged; with always it is
-! searched too (all-zero tags: a search on distance only). n_fixed is the
-! number of inverted centers removed and n_left the number left.
+! searched too (all-zero tags: a search on distance only). stereo holds the
+! tags of adjcs1 and adjcs2. n_fixed is the number of inverted centers and
+! units removed and n_left the number left.
    integer(IK), dimension(:), intent(in) :: types1
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   integer(IK), dimension(:), intent(in) :: tags1, tags2
+   type(stereo_t), intent(in) :: stereo
    real(RK), dimension(:,:), intent(in) :: coords1, coords2
    integer(IK), dimension(:), intent(inout) :: mapping1
    integer(IK), intent(out) :: n_fixed, n_left
@@ -93,7 +100,7 @@ subroutine repair_by_symmetry(types1, adjcs1, adjcs2, tags1, tags2, coords1, coo
    logical(LK) :: search_always
 
    n_atom = size(adjcs1)
-   n_before = count_inverted_centers(adjcs1, adjcs2, tags1, tags2, mapping1)
+   n_before = count_inverted_stereo(adjcs1, adjcs2, stereo, mapping1)
    n_fixed = 0
    n_left = n_before
    search_always = .FALSE.
@@ -121,20 +128,16 @@ subroutine repair_by_symmetry(types1, adjcs1, adjcs2, tags1, tags2, coords1, coo
          wcoords2p(:, i) = sqrt(weights(i))*wcoords2p(:, i)
       end do
    end if
-   pulled%tags1 = tags1
-   allocate (pulled%tags2(n_atom))
-   do i = 1, n_atom
-      pulled%tags2(i) = pulled_tag(i)
-   end do
+   call pull_back_stereo(adjcs1, adjcs2, stereo, mapping1, pulled)
 
    ! Automorphism tree of molecule 1, nested on its tags
-   call build_cache_arrays(adjcs1, adjcs1, self_parts, cache_arrays, error_code, tags1)
+   call build_cache_arrays(adjcs1, adjcs1, self_parts, cache_arrays, error_code, pulled)
    if (error_code /= SUCCESS) error stop 'repair_by_symmetry: no assignment tree of a molecule with itself'
    call build_stereo_checks(cache_arrays, pulled, checks)
 
    ! sigma = identity bounds the search
    identity = [(i, i = 1, n_atom)]
-   budget_inv = count_checked_all(checks, cache_arrays, identity)
+   budget_inv = count_inverted_stereo(cache_arrays%adjcs1, cache_arrays%adjcs2, checks%stereo, identity)
    budget_dist = sqdistsum(identity, wcoords1, wcoords2p)
    call assign_atoms_local_pruned(wcoords1, wcoords2p, cache_arrays, sigma, budget_dist, &
          checks, budget_inv)
@@ -143,7 +146,7 @@ subroutine repair_by_symmetry(types1, adjcs1, adjcs2, tags1, tags2, coords1, coo
       if (adjacencydiff(mapping1(sigma), adjcs1, adjcs2) /= adjacencydiff(mapping1, adjcs1, adjcs2)) then
          error stop 'repair_by_symmetry: the search changed the adjacency difference'
       end if
-      if (count_inverted_centers(adjcs1, adjcs2, tags1, tags2, mapping1(sigma)) /= budget_inv) then
+      if (count_inverted_stereo(adjcs1, adjcs2, stereo, mapping1(sigma)) /= budget_inv) then
          error stop 'repair_by_symmetry: counted inversions do not match the mapping'
       end if
       if (budget_inv > n_before) error stop 'repair_by_symmetry: the search inverted more centers'
@@ -152,29 +155,6 @@ subroutine repair_by_symmetry(types1, adjcs1, adjcs2, tags1, tags2, coords1, coo
    mapping1 = mapping1(sigma)
    n_left = budget_inv
    n_fixed = n_before - n_left
-
-contains
-
-   integer(IK) function pulled_tag(j)
-   ! Tag of atom j of the copy: that of its image, in the order of adjcs1(j)
-      integer(IK), intent(in) :: j
-      integer(IK) :: image, k, m
-      logical(LK) :: bonded
-
-      pulled_tag = 0
-      image = mapping1(j)
-      if (tags2(image) == 0) return
-      if (adjcs1(j)%n_adj /= adjcs2(image)%n_adj) return
-      do k = 1, adjcs1(j)%n_adj
-         bonded = .FALSE.
-         do m = 1, adjcs2(image)%n_adj
-            if (adjcs2(image)%list(m) == mapping1(adjcs1(j)%list(k))) bonded = .TRUE.
-         end do
-         if (.not. bonded) return
-      end do
-      pulled_tag = (1 - 2*neighbour_parity(j, adjcs1, adjcs2, mapping1))*tags2(image)
-   end function
-
 end subroutine
 
 subroutine self_partition(types, parts)

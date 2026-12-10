@@ -41,6 +41,7 @@ use permutation
 use euclidean
 use indexed_list_types
 use assignment_tree
+use stereo_tags, only: count_inverted_stereo
 use assignment_local
 implicit none
 private
@@ -248,7 +249,7 @@ subroutine assign_atoms_greedy(coords1, coords2, cache_arrays, mapping1, mapdist
    if (present(n_inverted)) n_inverted = greedy_inv
 
    if (RUN_DEBUG_TESTS .and. present(checks)) then
-      if (greedy_inv /= count_checked_all(checks, cache_arrays, mapping1)) then
+      if (greedy_inv /= count_inverted_stereo(cache_arrays%adjcs1, cache_arrays%adjcs2, checks%stereo, mapping1)) then
          error stop 'assign_atoms_greedy: counted inversions do not match the assignment'
       end if
    end if

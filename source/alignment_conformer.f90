@@ -236,8 +236,8 @@ end subroutine
 subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, n_nested)
 ! Assignment tree of the conformer searches (refinement::build_cache_arrays).
 ! With stereo it is built with nesting on the tags of molecule 1, and checks
-! tells at which node each tagged center is checked; n_nested is the number
-! of parts nested.
+! tells at which node each tagged center and E/Z unit is checked; n_nested
+! is the number of parts nested.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
@@ -249,7 +249,7 @@ subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, ster
    n_nested = 0
    if (present(stereo)) then
       call build_cache_arrays( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, &
-            stereo%tags1, n_nested)
+            stereo, n_nested)
       if (error_code /= SUCCESS) return
       call build_stereo_checks( cache_arrays, stereo, checks)
    else
@@ -258,13 +258,18 @@ subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, ster
 end subroutine
 
 subroutine print_stereo_checks( checks, n_nested)
-! Print how many tagged centers the searches check and how many parts the
-! tree builder nested
+! Print how many tagged centers (and, with usebondtype_flag, E/Z units) the
+! searches check and how many parts the tree builder nested
    type(stereo_checks_t), intent(in) :: checks
    integer(IK), intent(in) :: n_nested
 
-   write (output_unit, '(A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ' (nested parts: ', &
-         n_nested, ')'
+   if (usebondtype_flag) then
+      write (output_unit, '(A,I0,A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ', E/Z units: ', &
+            checks%n_unit, ' (nested parts: ', n_nested, ')'
+   else
+      write (output_unit, '(A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ' (nested parts: ', &
+            n_nested, ')'
+   end if
    write (output_unit, *)
 end subroutine
 

@@ -20,7 +20,10 @@ module bond_types
 ! no intrinsic meaning. Bond types are compared literally, as strings
 ! (through their integer codes): two bonds match when their labels are
 ! the same string and differ otherwise, so 3/2, 1.5 and 6/4 are three
-! different types, and no type is "closer" to another.
+! different types, and no type is "closer" to another. The one exception
+! is keepstereo_flag with usebondtype_flag, which reads 2 and am as planar
+! (E/Z) bonds and ax as a chiral axis (PLANAR_BOND_LABELS and
+! AXIAL_BOND_LABELS in stereo_tags).
 !
 ! A bond type string has one of three forms, each stored as an integer code
 ! in its own block:

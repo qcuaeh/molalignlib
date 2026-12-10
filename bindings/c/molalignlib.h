@@ -49,11 +49,15 @@ enum molalignlib_error_code {
 /**
  * Bond types.
  *
- * A bond type is an opaque label, a short case-insensitive string with no
- * intrinsic meaning, passed to the library as an integer code. Labels are
- * compared literally: two bonds match only when their labels are the same
- * string ("3/2", "1.5" and "6/4" are three different types). A label has
- * one of three forms:
+ * A bond type is a label, a short case-insensitive string, passed to the
+ * library as an integer code. Labels are compared literally: two bonds
+ * match only when their labels are the same string ("3/2", "1.5" and "6/4"
+ * are three different types). The one exception is keepstereo_flag with
+ * usebondtype_flag, which reads three labels to find stereo elements:
+ * "2" (double bond), "am" (amide C-N bond, read as a double bond) and "ax"
+ * (single bond with hindered rotation, a chiral axis; no file format has a
+ * type for it, so the input must use this label). A label has one of
+ * three forms:
  *
  *   d    a digit 1-9                         code d (1..9)
  *   ab   a letter, then a letter or a digit  code 10 + 36*a + b
@@ -216,8 +220,9 @@ void molalignlib_atormsd(
  *                      Every entry is a bond. type is a bond type code (see
  *                      "Bond types" above). It is only used when
  *                      usebondtype_flag=true, and then the labels are
- *                      compared literally, never interpreted; otherwise
- *                      any value is accepted.
+ *                      compared literally (only keepstereo_flag reads a
+ *                      meaning into "2", "am" and "ax"); otherwise any
+ *                      value is accepted.
  * @param n_atom2      Number of atoms in molecule 2
  * @param atom_data2    Packed atom data, length n_atom2*2 (same layout)
  * @param coords2       Coordinates, row-major [x0,y0,z0,...], length n_atom2*3
@@ -242,9 +247,10 @@ void molalignlib_atormsd(
  *                      -bondtol is given. Only used when rebond_flag=true.
  * @param usebondtype_flag Use bond types to guide atom matching: bonds of
  *                      different type are distinguished in the HNA
- *                      partition. Labels are compared literally, never
- *                      interpreted, so both molecules must give the same
- *                      bond the same label. Bonds with different labels
+ *                      partition. Labels are compared literally, so both
+ *                      molecules must give the same bond the same label;
+ *                      only keepstereo_flag reads a meaning into some of
+ *                      them ("2", "am" and "ax", see keepstereo_flag). Bonds with different labels
  *                      do not match, which yields
  *                      MOLALIGNLIB_ERROR_NOT_CONFORMERS, or
  *                      MOLALIGNLIB_ERROR_BOND_MISMATCH when remap_flag=false.
@@ -253,20 +259,26 @@ void molalignlib_atormsd(
  *                      MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE for a bond of
  *                      undefined type).
  *                      Ignored when rebond_flag=true.
- * @param keepstereo_flag Keep the handedness of the sp3 centers, as needed
- *                      by double-ended interpolations between the
+ * @param keepstereo_flag Keep the configuration of the stereo elements, as
+ *                      needed by double-ended interpolations between the
  *                      structures: the assignment search prefers mappings
- *                      that invert no center, e.g. that never exchange two
+ *                      that change none, e.g. that never exchange two
  *                      hydrogens of a methyl or methylene group in a way
  *                      that the interpolation could only follow through a
- *                      planar geometry. The handedness of each center is
- *                      read once from the coordinates. Centers the search
- *                      cannot resolve, and the atoms paired after it (dummy
- *                      atoms, and hydrogens with heavy_flag), are repaired
- *                      afterwards where two equivalent terminal atoms can
- *                      be exchanged. With
- *                      align_flag the records are ranked by the number of
- *                      centers left inverted, then by RMSD. Only used with
+ *                      planar geometry. The elements are the sp3 centers
+ *                      (handedness), the centers with four to six bonds
+ *                      that are not tetrahedral, fitted to ideal shapes
+ *                      (ligand arrangement, e.g. cis/trans or fac/mer), and,
+ *                      with usebondtype_flag, the double bonds (types "2"
+ *                      and "am", E/Z), cumulenes and single bonds of type
+ *                      "ax" (sense of the chiral axis). The configuration of
+ *                      each element is read once from the coordinates;
+ *                      distorted or nearly planar elements are not
+ *                      constrained. The atoms paired after the search
+ *                      (dummy atoms, and hydrogens with heavy_flag) are
+ *                      kept by a search over the symmetries of molecule 1.
+ *                      With align_flag the records are ranked by the number
+ *                      of elements changed, then by RMSD. Only used with
  *                      remap_flag. Can be combined with prune_flag.
  * @param prune_flag    Branch-and-bound pruning of the assignment search
  *                      at each orientation of the random search: subtrees

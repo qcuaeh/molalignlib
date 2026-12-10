@@ -27,17 +27,21 @@ Molecule
         Conformer comparison. Atom assignments always
         respect the bond topology (HNA partitioning); both molecules must
         have the same bond graph. With keep_stereo=True the mappings also
-        keep the handedness of the sp3 centers (e.g. no swapped methyl
-        hydrogens), as needed by double-ended interpolations.
+        keep the configuration of the stereo elements (e.g. no swapped
+        methyl hydrogens), as needed by double-ended interpolations.
 
 Bond types
 ----------
-A bond type is an opaque label (a short string such as "1", "ab" or "3/2")
+A bond type is a label (a short string such as "1", "ab" or "3/2")
 passed to the library as an integer code; bond_type_code and
-bond_type_label convert between the two. Labels have no intrinsic meaning:
-the library compares the codes literally. The blank label "" stands for the
-undefined type, which cannot be compared. Bonds read from files get labels
-translated from the bond orders of the file (see _extract_frame_data).
+bond_type_label convert between the two. The library compares the codes
+literally, with one exception: keep_stereo with use_bond_type reads "2"
+(double bond), "am" (amide C-N bond, read as a double bond) and "ax"
+(single bond with hindered rotation) to find double bonds, cumulenes and
+chiral axes. The blank label "" stands for the undefined type, which cannot
+be compared. Bonds read from files get labels translated from the bond
+orders of the file (see _extract_frame_data); no order gives "ax", so
+hindered bonds must be labelled in bond_data.
 
 Dummy atoms
 -----------
@@ -440,14 +444,17 @@ def _conformsd(
         None means ``BOND_TOL_DEFAULT``. Ignored when rebond_flag=False.
     usebondtype_flag : bool, default False
         Use the bond types (third column of ``bond_data``) to guide atom
-        matching. The labels are compared literally, never interpreted, so
-        both molecules must give the same bond the same label. Ignored when
-        ``rebond_flag=True``.
+        matching. The labels are compared literally, so both molecules must
+        give the same bond the same label; only ``keepstereo_flag`` reads a
+        meaning into "2", "am" and "ax". Ignored when ``rebond_flag=True``.
     keepstereo_flag : bool, default False
-        Keep the handedness of the sp3 centers (e.g. never exchange two
-        hydrogens of a methyl group in a way that an interpolation could
-        only follow through a planar CH3). Only used when ``remap_flag`` is
-        true. Can be combined with ``prune_flag``.
+        Keep the configuration of the stereo elements (e.g. never exchange
+        two hydrogens of a methyl group in a way that an interpolation
+        could only follow through a planar CH3): sp3 centers, centers with
+        four to six bonds fitted to ideal shapes, and with
+        ``usebondtype_flag`` double bonds, cumulenes and "ax" bonds. Only
+        used when ``remap_flag`` is true. Can be combined with
+        ``prune_flag``.
     prune_flag : bool, default False
         Branch-and-bound pruning of the assignment search at each
         orientation of the random search. The assignments are the same;
@@ -688,10 +695,12 @@ def bond_type_code(label):
     string that is not a bond type label.
 
     A label is a digit 1-9, a letter followed by a letter or a digit, or a
-    digit, one of the separators / : - . , and a digit. Labels have no
-    intrinsic meaning: the library only checks whether two labels are the
-    same string. The blank label "" stands for the undefined type and gives
-    a code of its own, which cannot be compared with use_bond_type.
+    digit, one of the separators / : - . , and a digit. The library only
+    checks whether two labels are the same string, except that keep_stereo
+    with use_bond_type reads "2" and "am" as double bonds and "ax" as a
+    single bond with hindered rotation. The blank label "" stands for the
+    undefined type and gives a code of its own, which cannot be compared
+    with use_bond_type.
     """
     s = str(label).strip().lower()
     if not s:
@@ -731,7 +740,9 @@ def bond_type_label(code):
 # undirected here: a directed type would not match the same bond listed the
 # other way round (dative R on a-b is dative L on b-a). Dative bonds become
 # "dv" and stereo single bonds (up, down) single bonds. Orders not listed
-# (including Unknown) have the blank label, the undefined type.
+# (including Unknown) have the blank label, the undefined type. No order
+# gives "ax" (a single bond with hindered rotation, read by keep_stereo):
+# such bonds must be labelled in bond_data.
 _CHEMFILES_BOND_LABELS = {
     1: "1",      # Single
     2: "2",      # Double
@@ -1313,10 +1324,11 @@ class Molecule(object):
         have bonds connecting all of them.
 
         use_bond_type=True also uses the bond types to guide atom
-        matching. The labels are compared literally, never interpreted, so
-        the same bond must be given the same label in both molecules. Bonds
-        of undefined type cannot be compared and raise ValueError. It has no
-        effect with rebond=True, since inferred bonds are untyped.
+        matching. The labels are compared literally, so the same bond must
+        be given the same label in both molecules; only keep_stereo reads a
+        meaning into "2", "am" and "ax" (see below). Bonds of undefined type
+        cannot be compared and raise ValueError. It has no effect with
+        rebond=True, since inferred bonds are untyped.
 
         With align=True, the search strategy is chosen from the assignment
         tree: random orientations when the total number of assignments
@@ -1330,18 +1342,23 @@ class Molecule(object):
         print_stats=True prints its statistics and print_assignment_tree=True prints the
         assignment tree and its combination counts.
 
-        keep_stereo=True keeps the handedness of the sp3 centers, as needed
-        by double-ended interpolations between the two structures: e.g. two
-        hydrogens of a methyl or methylene group are never exchanged in a
-        way that the interpolation could only follow through a planar
-        geometry. The handedness of each center is read once from the
-        coordinates, and the assignment search prefers mappings that invert
-        no center, even at a higher RMSD. Centers the search cannot resolve,
-        and the atoms paired after it (dummy atoms, and hydrogens with
-        heavy_only=True), are repaired afterwards where two equivalent
-        terminal atoms can be exchanged.
-        With align=True the results are ranked by the number of centers left
-        inverted, then by RMSD. Only used with remap=True.
+        keep_stereo=True keeps the configuration of the stereo elements, as
+        needed by double-ended interpolations between the two structures:
+        e.g. two hydrogens of a methyl or methylene group are never
+        exchanged in a way that the interpolation could only follow through
+        a planar geometry. The elements are the sp3 centers (handedness),
+        the centers with four to six bonds that are not tetrahedral, fitted
+        to ideal shapes (ligand arrangement, e.g. cis/trans), and with
+        use_bond_type=True the double bonds (bond types "2" and "am", E/Z),
+        cumulenes and bonds of type "ax" (sense of the chiral axis). The
+        configuration of each element is read once from the coordinates
+        (distorted or nearly planar elements are not constrained), and the
+        assignment search prefers mappings that change none, even at a
+        higher RMSD. The atoms paired after the search (dummy atoms, and
+        hydrogens with heavy_only=True) are kept by a search over the
+        symmetries of this molecule.
+        With align=True the results are ranked by the number of elements
+        changed, then by RMSD. Only used with remap=True.
 
         prune=True enables branch-and-bound pruning of the assignment search
         at each orientation of the random search. It gives the same

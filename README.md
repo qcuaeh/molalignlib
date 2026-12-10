@@ -173,7 +173,7 @@ XYZ files have no bond table, so use `-rebond` with them.
 | -rebond | | Derive connectivity from interatomic distances instead of the file's bond table: atoms are bonded when closer than the sum of their covalent radii plus a tolerance (see `-bondtol`) |
 | -bondtol | TOL | Bond-detection tolerance of `-rebond`, in Å (default: 0.4) |
 | -usebondtype | | Also match bond types from the files (see [Bond types](#bond-types)). No effect with `-rebond` |
-| -keepstereo | | Keep the handedness of sp3 centers, e.g. never exchange two hydrogens of a CH₃ or CH₂ group in a way that inverts it (only with `-remap`; see [Stereo keeping](#stereo-keeping-conformsd)) |
+| -keepstereo | | Keep the configuration of stereo elements: the handedness of sp3 centers (e.g. never exchange two hydrogens of a CH₃ or CH₂ group in a way that inverts it), the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis/trans), and with `-usebondtype` the configuration of double bonds, cumulenes and hindered axes (only with `-remap`; see [Stereo keeping](#stereo-keeping-conformsd)) |
 | -prune | | Branch-and-bound pruning of the assignment search: same results, possibly faster (see [Search strategy](#search-strategy)) |
 | -minfreq | N | Convergence threshold of the stochastic search (default: 100, the validated value; see [Search strategy](#search-strategy)) |
 | -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
@@ -204,8 +204,11 @@ conformsd conf1.sdf conf2.mol2 -align -remap -usebondtype
 # Heavy atoms only, printing the atom permutation
 conformsd conf1.sdf conf2.sdf -align -remap -heavy -printmapping
 
-# Keep the handedness of sp3 centers (e.g. for double-ended interpolations)
+# Keep the configuration of sp3 and metal centers (e.g. for double-ended interpolations)
 conformsd conf1.sdf conf2.sdf -align -remap -keepstereo -printmapping
+
+# Also keep the E/Z configuration of double bonds, read from the bond types
+conformsd conf1.sdf conf2.sdf -align -remap -keepstereo -usebondtype -printmapping
 
 # Allow up to two fragments per molecule (e.g. a host-guest complex)
 conformsd complex1.sdf complex2.sdf -align -remap -maxfrags 2
@@ -213,13 +216,19 @@ conformsd complex1.sdf complex2.sdf -align -remap -maxfrags 2
 
 #### Bond types
 
-A bond type is a short, case-insensitive label with no intrinsic meaning. With `-usebondtype`, two bonds match only when their labels are the same string, so `3/2`, `1.5` and `6/4` are three different types. A label is one of:
+A bond type is a short, case-insensitive label. With `-usebondtype`, two bonds match only when their labels are the same string, so `3/2`, `1.5` and `6/4` are three different types. A label is one of:
 
 - a digit `1`–`9`;
 - a letter followed by a letter or a digit (e.g. `ar`, `am`);
 - a digit, one of the separators `/ : - . ,`, and a digit (e.g. `3/2`).
 
 The file readers translate each format's bond types into labels (see `source/file_reading.f90`). Bonds whose type is unknown (including Mol2 `du` dummy bonds), and all bonds derived with `-rebond`, are of undefined type and cannot be compared, so with `-usebondtype` they are an error.
+
+The library only compares labels, with one exception: `-keepstereo` with `-usebondtype` reads three labels to find the stereo elements that the bond graph alone cannot show (see [Stereo keeping](#stereo-keeping-conformsd)):
+
+- `2`, a double bond (also in chains of cumulated double bonds);
+- `am`, an amide C–N bond (Mol2), treated as a double bond;
+- `ax`, a single bond whose rotation is hindered, such as the bond between the rings of an atropisomeric biaryl. No file format has a type for such bonds, so the input must give them this label (e.g. as the bond type of a Mol2 file).
 
 
 C Bindings
@@ -461,7 +470,7 @@ bond_type_label(978)    # '3/2'
 bond_type_code("")      # 1446, the undefined type
 ```
 
-Bonds read from files get their labels from the bond orders reported by chemfiles: `1`–`5` for single to quintuple bonds (stereo up/down single bonds included), `ar` for aromatic, `am` for amide and `dv` for dative bonds. Bonds whose order chemfiles reports as unknown are of undefined type and cannot be used with `use_bond_type=True`.
+Bonds read from files get their labels from the bond orders reported by chemfiles: `1`–`5` for single to quintuple bonds (stereo up/down single bonds included), `ar` for aromatic, `am` for amide and `dv` for dative bonds. Bonds whose order chemfiles reports as unknown are of undefined type and cannot be used with `use_bond_type=True`. chemfiles has no order for hindered single bonds, so to have `keep_stereo=True` keep a chiral axis (see [Stereo keeping](#stereo-keeping-conformsd)), set the type of that bond to `bond_type_code("ax")` in `bond_data`.
 
 #### Properties
 
@@ -554,7 +563,7 @@ result = mol0.conformsd(mol1, align=True, remap=True, rebond=True)
 | **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
 | **max_frags** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
 | **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
-| **keep_stereo** | `bool` | `False` | Keep the handedness of sp3 centers (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
+| **keep_stereo** | `bool` | `False` | Keep the configuration of stereo elements: sp3 and other centers, and with `use_bond_type=True` double bonds, cumulenes and hindered axes (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
 | **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `atormsd`, it has no tolerance |
 
 In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), and any error reported by the library (e.g. molecules that are not isomers, a molecule with no atoms to compare, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
@@ -615,9 +624,15 @@ The default `-minfreq` of 100 reproduced the reference assignments on the full C
 
 ### Stereo keeping (conformsd)
 
-The bond graph says nothing about handedness, so the lowest-RMSD mapping may exchange two topologically equivalent atoms in a way that inverts the sp3 center they are bonded to: e.g. the two hydrogens of a CH₂ group or two of a CH₃ group. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten that center, which gives unstable or meaningless paths. This happens when a group ends up rotated far from its position in the other structure, e.g. between the anti and syn conformers of butane (see the [examples notebook](examples/examples.ipynb)).
+The bond graph says nothing about stereochemistry, so the lowest-RMSD mapping may exchange two topologically equivalent atoms in a way that changes the configuration of a stereo element. For example, it may exchange the two hydrogens of a CH₂ group, or two of a CH₃ group, in a way that inverts the carbon, or the two hydrogens of a =CH₂ group, which turns the double bond by 180°. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten that center or break that double bond, which gives unstable or meaningless paths. This happens when a group ends up rotated far from its position in the other structure, e.g. between the anti and syn conformers of butane (see the [examples notebook](examples/examples.ipynb)).
 
-With `-keepstereo` (`keepstereo_flag`, `keep_stereo=True`), the handedness of every center with four bonds is read once from the coordinates, as the sign of the volume spanned by its bond directions taken in the order of its bond list (centers that are close to planar are not constrained). A mapping keeps a center when that sign, times the parity of the permutation of its neighbours, is the same in both molecules, which the searches check with integers only. The assignment search then minimises first the number of inverted centers and then the RMSD. A center can only be checked once the images of all its neighbours are known, so the assignment tree is built differently with this option: parts that hold neighbours of the same center (e.g. the two hydrogens and the two methyl carbons bonded to the CH₂ of propane) are placed in one branch instead of in independent ones. Each center is then checked along a single path of the tree, and the remaining independent branches are still optimized separately; only the parts placed in one branch are combined as a product. The tree, its combination counts and hence the [search strategy](#search-strategy) can therefore differ from those without the option. The few centers the search cannot resolve (the nesting is capped, to avoid a blow-up in highly symmetric molecules), and the atoms paired after the search (dummy atoms, and hydrogens with `-heavy`), are repaired afterwards where two equivalent terminal atoms can be exchanged. With `-align`, records are ranked by the number of centers left inverted, then by RMSD, so the RMSD can be higher than without the option. It can be combined with branch-and-bound pruning (`-prune`). Centers with three bonds (e.g. amine nitrogens, which invert easily) are not constrained.
+With `-keepstereo` (`keepstereo_flag`, `keep_stereo=True`), the configuration of every stereo element is read once from the coordinates of each structure, and the assignment search minimises first the number of elements whose configuration the mapping changes, and then the RMSD. Three kinds of elements are kept:
+
+- **Tetrahedral centers**, with four bonds (with `-heavy`, an excluded hydrogen counts as one of them). The handedness is the sign of the volume spanned by the bond directions, taken in the order of the bond list. A mapping keeps a center when that sign, times the parity of the permutation of its neighbours, is the same in both molecules. Centers close to planar are not constrained, and neither are centers with three bonds (e.g. amine nitrogens, which invert easily).
+- **Other centers** with four to six bonds, e.g. metal centers: those with five or six bonds, and those with four that are too flat to be tetrahedral. Their bond directions are fitted to an ideal square planar, seesaw, trigonal bipyramidal, square pyramidal, octahedral or trigonal prismatic shape. A mapping keeps such a center when some rotation of that shape relates the positions of its ligands in both molecules, so cis and trans, fac and mer, or Δ and Λ arrangements are kept. A center is only constrained when one arrangement fits clearly better than every other, so distorted or fluxional centers, such as most five-coordinate ones, which lie between the two five-coordinate shapes, are not. Neither are centers with a neighbour that is not compared (a dummy atom, or a hydrogen with `-heavy`).
+- **Double bonds, cumulenes and hindered axes**, only with `-usebondtype`, since only the [bond types](#bond-types) tell which bonds these are. The ends of a double bond (bond type `2` or `am`), of a chain of cumulated double bonds, or of a single bond labelled `ax` must each have one or two other neighbours. A mapping keeps the unit when it keeps the cis/trans (E/Z) relation of those neighbours across a double bond or a cumulene with an odd number of double bonds. Across an allene or another cumulene with an even number of double bonds, or across an `ax` bond, it keeps the sense of the chiral axis instead. Units whose ends are clearly bent or twisted are not constrained. An atom is the end of one unit at most: the `ax` unit when it has an `ax` bond (e.g. the ring atom of a biaryl, even with a Kekulé double bond in its ring), and otherwise none when it would end two units. Bonds perceived with `-rebond` have no type, so with XYZ input only the centers are kept.
+
+An element can only be checked once the images of all its atoms are known, so the assignment tree is built differently with this option: parts that hold atoms of the same element (e.g. the two hydrogens and the two methyl carbons bonded to the CH₂ of propane) are placed in one branch instead of in independent ones. Each element is then checked along a single path of the tree, and the remaining independent branches are still optimized separately; only the parts placed in one branch are combined as a product. The tree, its combination counts and hence the [search strategy](#search-strategy) can therefore differ from those without the option. The atoms paired after the search (dummy atoms, and hydrogens with `-heavy`) are then kept by a search over the symmetries of the first molecule. With `-align`, records are ranked by the number of elements whose configuration changed, then by RMSD, so the RMSD can be higher than without the option. The number is not zero when the two structures differ in configuration, e.g. for two enantiomers. Without `-align`, the mapping of every result is refined by the same symmetry search in the input frame, with or without `-keepstereo`. The option can be combined with branch-and-bound pruning (`-prune`).
 
 ### Pruning (atormsd)
 

@@ -33,8 +33,10 @@ logical(LK) :: printassigntree_flag
 ! Branch-and-bound pruning of the conformer assignment search (-prune; see
 ! assignment_pruned). Off by default.
 logical(LK) :: prune_flag = .FALSE.
-! Keep the handedness of sp3 centers in the atom mappings (-keepstereo;
-! see stereo_tags, refinement::nest_t and assignment_tree)
+! Keep the configuration of stereo elements in the atom mappings
+! (-keepstereo; see stereo_tags, refinement::nest_t and assignment_tree):
+! tetrahedral and polyhedral centers, and with usebondtype_flag double
+! bonds (E/Z), cumulenes and hindered axes
 logical(LK) :: keepstereo_flag = .FALSE.
 
 end module

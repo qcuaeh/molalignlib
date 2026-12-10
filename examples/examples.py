@@ -288,7 +288,7 @@ print('Symbols of matched ethoxide:', matched.symbols)
 # %% [markdown]
 # ## 12. Bond types
 #
-# Bond types are short labels (`'1'`, `'ar'`, `'3/2'`, ...) stored as integer codes in the third column of `bond_data`. They are compared literally, and only with `use_bond_type=True`; otherwise only connectivity matters. Bonds read from files are labelled from their bond orders (`'1'`–`'5'`, `'ar'`, `'am'`, `'dv'`).
+# Bond types are short labels (`'1'`, `'ar'`, `'3/2'`, ...) stored as integer codes in the third column of `bond_data`. They are compared literally, and only with `use_bond_type=True`; otherwise only connectivity matters. The one exception is `keep_stereo=True` with `use_bond_type=True`, which reads `'2'` and `'am'` as double bonds and `'ax'` as a single bond with hindered rotation, to keep their configuration (example 17b). Bonds read from files are labelled from their bond orders (`'1'`–`'5'`, `'ar'`, `'am'`, `'dv'`).
 
 # %%
 # Example 12 - Bond type labels and codes
@@ -407,11 +407,11 @@ for prune in (False, True):
     print(f'prune={prune!s:5}  RMSD = {result.rmsd:.4f}  ({time.perf_counter() - start:.3f} s)')
 
 # %% [markdown]
-# ## 17. Keeping the handedness of sp3 centers
+# ## 17. Keeping the configuration of stereo elements
 #
-# The bond graph says nothing about handedness. The mapping with the lowest RMSD can therefore exchange two equivalent atoms bonded to the same carbon, e.g. two hydrogens of a CH₃ or CH₂ group, in a way that inverts that carbon. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten the carbon on the way, which gives an unstable path.
+# The bond graph says nothing about stereochemistry. The mapping with the lowest RMSD can therefore exchange two equivalent atoms bonded to the same carbon, e.g. two hydrogens of a CH₃ or CH₂ group, in a way that inverts that carbon. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten the carbon on the way, which gives an unstable path.
 #
-# `keep_stereo=True` (only used with `remap=True`) prefers the mappings that keep the handedness of every sp3 center, even at a higher RMSD. Below, the anti and syn (eclipsed) conformers of butane, the end points of a rotation about its central bond, are built in memory and compared. The lowest-RMSD mapping (about 1.46 Å) inverts two carbons; the best mapping that inverts none has an RMSD of about 1.64 Å.
+# `keep_stereo=True` (only used with `remap=True`) prefers the mappings that keep the configuration of every stereo element, even at a higher RMSD: the handedness of the sp3 centers, the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis and trans positions at a metal), and, with `use_bond_type=True`, the configuration of double bonds, cumulenes and hindered axes (example 17b). Below, the anti and syn (eclipsed) conformers of butane, the end points of a rotation about its central bond, are built in memory and compared. The lowest-RMSD mapping (about 1.46 Å) inverts two carbons; the best mapping that inverts none has an RMSD of about 1.64 Å.
 
 # %%
 # Example 17 - Keep the handedness of sp3 centers
@@ -470,4 +470,62 @@ for j in np.flatnonzero(plain.mapping != kept.mapping):
 # %% [markdown]
 # The lines that change partner are hydrogens of a methyl group and of the CH₂ group bonded to it: in the lowest-RMSD mapping both groups are paired in orders that invert their carbons. (Several mappings related by the symmetry of butane give practically the same RMSD, so which methyl group it is may vary.) With `keep_stereo=True` the methyl group is only rotated, which a torsion can do, and `kept.apply_to(mol1)` can be interpolated with `mol0` without flattening any carbon.
 #
-# The handedness of each center is read once from the coordinates; centers close to planar, and centers with three bonds (such as amine nitrogens), are not constrained. The atoms paired after the search (dummy atoms, and hydrogens with `heavy_only=True`) are kept consistent too. `keep_stereo=True` can be combined with `prune=True`, which gives the same mapping and can be faster for large molecules.
+# The configuration of each element is read once from the coordinates; centers close to planar, centers with three bonds (such as amine nitrogens), and distorted or fluxional centers, are not constrained. The atoms paired after the search (dummy atoms, and hydrogens with `heavy_only=True`) are kept consistent too. `keep_stereo=True` can be combined with `prune=True`, which gives the same mapping and can be faster for large molecules.
+
+# %% [markdown]
+# ### 17b. Double bonds
+#
+# Exchanging the two hydrogens of a =CH₂ group does not invert any center: it turns the double bond by 180°, which an interpolation cannot follow at low energy either. Only the bond types tell which bonds are double, so double bonds are kept only with `use_bond_type=True` (bond type `'2'`, or `'am'` for an amide C–N bond). Below, two structures of 1-butene related by a half-turn of the ethyl group about the C2–C3 bond (C=C–C–C dihedral from 118° to −62°) are compared. Without bond types `keep_stereo=True` only keeps the sp3 centers and gives the lowest-RMSD mapping (about 1.28 Å), which exchanges the =CH₂ hydrogens; with them, the best mapping that keeps the double bond has an RMSD of about 1.33 Å.
+
+# %%
+# Example 17b - Keep the configuration of double bonds
+
+# 1-butene: C1=C2-C3-C4, then the hydrogens of C1 (2), C2 (1), C3 (2) and C4 (3)
+butene_a = np.array([
+    [   0.0000,    0.0000,    0.0000],
+    [  -1.2006,   -0.1760,   -0.5660],
+    [  -2.1150,   -1.3256,   -0.2588],
+    [  -3.4325,   -0.8457,    0.3299],
+    [   0.3909,   -0.6934,    0.7381],
+    [   0.6202,    0.8503,   -0.2667],
+    [  -1.5460,    0.5449,   -1.3045],
+    [  -2.3096,   -1.8778,   -1.1853],
+    [  -1.6426,   -2.0273,    0.4385],
+    [  -4.0880,   -1.6984,    0.5342],
+    [  -3.9556,   -0.1758,   -0.3610],
+    [  -3.2729,   -0.3083,    1.2709],
+])
+butene_b = np.array([
+    [   0.0000,    0.0000,    0.0000],
+    [  -1.2006,   -0.1760,   -0.5660],
+    [  -2.1150,   -1.3256,   -0.2588],
+    [  -1.4748,   -2.6569,   -0.6200],
+    [   0.3909,   -0.6934,    0.7381],
+    [   0.6202,    0.8503,   -0.2667],
+    [  -1.5460,    0.5449,   -1.3045],
+    [  -2.3493,   -1.3125,    0.8117],
+    [  -3.0656,   -1.2250,   -0.7955],
+    [  -2.1531,   -3.4809,   -0.3762],
+    [  -0.5425,   -2.8123,   -0.0666],
+    [  -1.2490,   -2.7097,   -1.6905],
+])
+
+single, double = bond_type_code('1'), bond_type_code('2')
+butene_symbols = ['C'] * 4 + ['H'] * 8
+butene_bonds = [[1, 2, double], [2, 3, single], [3, 4, single],
+                [1, 5, single], [1, 6, single], [2, 7, single], [3, 8, single],
+                [3, 9, single], [4, 10, single], [4, 11, single], [4, 12, single]]
+mol0 = Molecule.from_symbols(butene_symbols, butene_a, bond_data=butene_bonds, name='butene_a')
+mol1 = Molecule.from_symbols(butene_symbols, butene_b, bond_data=butene_bonds, name='butene_b')
+
+sp3_only = mol0.conformsd(mol1, align=True, remap=True, keep_stereo=True)
+kept = mol0.conformsd(mol1, align=True, remap=True, keep_stereo=True, use_bond_type=True)
+print(f'keep_stereo without bond types (sp3 centers only): {sp3_only.rmsd:.4f} Å')
+print(f'keep_stereo with use_bond_type (also C=C):         {kept.rmsd:.4f} Å')
+
+# Lines of mol0 whose partner in mol1 differs between the two mappings (1-based)
+for j in np.flatnonzero(sp3_only.mapping != kept.mapping):
+    print(f'line {j + 1:2} ({mol0.symbols[j]}): atom {sp3_only.mapping[j] + 1:2} of mol1 -> atom {kept.mapping[j] + 1:2}')
+
+# %% [markdown]
+# The lines that change partner are the two hydrogens of C1, the =CH₂ group. The other labels work the same way: a chain of cumulated double bonds, such as an allene, keeps its cis/trans relation or the sense of its chiral axis, and a single bond labelled `'ax'` (e.g. the bond between the rings of an atropisomeric biaryl) keeps the sense of its axis. No file format has a type for such bonds, so set it in `bond_data` with `bond_type_code('ax')`. Bonds perceived with `rebond=True` have no type, so with them only the centers are kept.

@@ -27,6 +27,7 @@ use permutation
 use euclidean
 use indexed_list_types
 use assignment_tree
+use stereo_tags, only: count_inverted_stereo
 implicit none
 private
 public assign_atoms_local
@@ -189,7 +190,7 @@ subroutine assign_atoms_local(coords1, coords2, cache_arrays, mapping1, total_di
    call get_mapping(cache_arrays, best_map, mapping1)
 
    if (RUN_DEBUG_TESTS .and. present(checks)) then
-      if (total_inv /= count_checked_all(checks, cache_arrays, mapping1)) then
+      if (total_inv /= count_inverted_stereo(cache_arrays%adjcs1, cache_arrays%adjcs2, checks%stereo, mapping1)) then
          error stop 'assign_atoms_local: counted inversions do not match the assignment'
       end if
    end if

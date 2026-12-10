@@ -19,7 +19,8 @@ module assignment_tree
 ! (assignment_local, assignment_pruned and assignment_global):
 ! individualization of a pair of a split part, replay of the refinement
 ! recorded in the links of a node, export of the result, and the stereo
-! checks of keepstereo_flag (stereo_checks_t).
+! checks of keepstereo_flag (stereo_checks_t): sp3 centers and, with
+! usebondtype_flag, E/Z units.
 ! See J. Chem. Theory Comput., doi:10.1021/acs.jctc.6c00545.
 !
 ! Each assignment tree node is a branch point that owns a split part: a leaf
@@ -35,18 +36,20 @@ module assignment_tree
 ! 1 a node fixes does not depend on the pair choices (only their partners
 ! in molecule 2 do), which the stereo checks rely on.
 !
-! Stereo checks (keepstereo_flag). A tagged center (see stereo_tags) can be
-! checked once the images of all its members (the center and its
-! neighbours) are known. With keepstereo_flag the tree is built with nesting
-! (refinement::nest_t), which puts the members of every center on one
-! root-to-node path, so each center is checked at the node that fixes its
-! last member, on the images of the pairs fixed on the path
+! Stereo checks (keepstereo_flag). A tagged center or E/Z unit (see
+! stereo_tags) can be checked once the images of all its members (the
+! center and its neighbours; the ends of the double bond and their first
+! other neighbours) are known. With keepstereo_flag the tree is built with
+! nesting (refinement::nest_t), which puts the members of every center and
+! unit on one root-to-node path, so each is checked at the node that fixes
+! its last member, on the images of the pairs fixed on the path
 ! (stereo_checks_t%images). The checks depend only on the path, so the
 ! children of a node stay independent and the searches rank the choices of
-! each child by inverted centers, then distance. Every tagged center is
-! checked: a center whose members are not on one path means the tree was
-! not built with nesting on these tags, which build_stereo_checks treats as
-! an internal error.
+! each child by inverted centers and units, then distance. Every one is
+! checked: members not on one path mean the tree was not built with
+! nesting on these tags, which build_stereo_checks treats as an internal
+! error. As every one is checked, a complete mapping inverts exactly
+! stereo_tags::count_inverted_stereo of them.
 !
 ! The atoms of a self-consistent part need not all be equivalent under
 ! automorphisms (e.g. in regular graphs, or rings of different sizes whose
@@ -81,15 +84,15 @@ public MAPDIST_TOL
 public stereo_checks_t
 public build_stereo_checks
 public count_checked
-public count_checked_all
 
-! Tagged centers checked at each node of the tree (see the module header),
-! the tags they are checked with, and the images of the pairs fixed on the
-! current path of a search (0 elsewhere)
+! Centers and E/Z units checked at each node of the tree, by their checked
+! atom (stereo_tags::stereo_anchor; see the module header), the tags they
+! are checked with, and the images of the pairs fixed on the current path
+! of a search (0 elsewhere)
 type :: stereo_checks_t
-   integer(IK) :: n_center = 0
+   integer(IK) :: n_center = 0, n_unit = 0
    type(int_list), dimension(:), allocatable :: checked
-   integer(IK), dimension(:), allocatable :: tags1, tags2
+   type(stereo_t) :: stereo
    integer(IK), dimension(:), allocatable :: images
 end type
 
@@ -484,17 +487,17 @@ recursive subroutine find_fix_nodes(cache_arrays, node_idx, dry_map, fix_node, f
 end subroutine
 
 subroutine build_stereo_checks(cache_arrays, stereo, checks)
-! Node at which each tagged center of molecule 1 is checked: the deepest
-! fixing node of its members, whose fixing nodes are all its ancestors on a
-! tree built with nesting on stereo%tags1 (see the module header). stereo
-! must hold the tags of the bond graphs of cache_arrays.
+! Node at which each tagged center and E/Z unit of molecule 1 is checked:
+! the deepest fixing node of its members, whose fixing nodes are all its
+! ancestors on a tree built with nesting on stereo (see the module header).
+! stereo must hold the tags of the bond graphs of cache_arrays.
    type(array_trees_t), intent(inout) :: cache_arrays
    type(stereo_t), intent(in) :: stereo
    type(stereo_checks_t), intent(out) :: checks
    ! Local variables
    integer(IK), dimension(:), allocatable :: parent, depth, fix_node
-   integer(IK) :: member_nodes(MAX_COORDNUM + 1)
-   integer(IK) :: n_node, n_member, u, i, a, deepest, w
+   integer(IK), dimension(:), allocatable :: member_nodes
+   integer(IK) :: n_node, u, i, a, deepest, w
    logical(LK) :: feasible, on_path
    type(partmap_t) :: dry_map
 
@@ -522,8 +525,7 @@ subroutine build_stereo_checks(cache_arrays, stereo, checks)
    call find_fix_nodes(cache_arrays, 1, dry_map, fix_node, feasible)
    if (.not. feasible) error stop 'build_stereo_checks: no feasible pair choice'
 
-   checks%tags1 = stereo%tags1
-   checks%tags2 = stereo%tags2
+   checks%stereo = stereo
    allocate (checks%images(cache_arrays%n_atom))
    checks%images = 0
    allocate (checks%checked(n_node))
@@ -532,20 +534,18 @@ subroutine build_stereo_checks(cache_arrays, stereo, checks)
    end do
 
    do a = 1, cache_arrays%n_atom
-      if (stereo%tags1(a) == 0) cycle
+      if (.not. stereo_anchor(a, stereo)) cycle
 
-      n_member = cache_arrays%adjcs1(a)%n_adj + 1
-      member_nodes(1) = fix_node(a)
-      member_nodes(2:n_member) = fix_node(cache_arrays%adjcs1(a)%list(:n_member-1))
+      member_nodes = fix_node(stereo_members(a, cache_arrays%adjcs1, stereo))
 
       deepest = member_nodes(1)
-      do i = 2, n_member
+      do i = 2, size(member_nodes)
          if (depth(member_nodes(i)) > depth(deepest)) deepest = member_nodes(i)
       end do
 
       ! Every member must be fixed on the path to the deepest one
       on_path = .TRUE.
-      do i = 1, n_member
+      do i = 1, size(member_nodes)
          w = deepest
          do while (depth(w) > depth(member_nodes(i)))
             w = parent(w)
@@ -553,16 +553,20 @@ subroutine build_stereo_checks(cache_arrays, stereo, checks)
          if (w /= member_nodes(i)) on_path = .FALSE.
       end do
 
-      if (.not. on_path) error stop 'build_stereo_checks: a center is not on one path (tree not nested on these tags)'
+      if (.not. on_path) error stop 'build_stereo_checks: members not on one path (tree not nested on these tags)'
 
-      checks%n_center = checks%n_center + 1
+      if (stereo%partner1(a) == 0) then
+         checks%n_center = checks%n_center + 1
+      else
+         checks%n_unit = checks%n_unit + 1
+      end if
       checks%checked(deepest)%u = [checks%checked(deepest)%u, a]
    end do
 end subroutine
 
 function count_checked(checks, cache_arrays, node_idx) result(n_inverted)
-! Number of inverted centers among those checked at node node_idx, on the
-! images of the current path
+! Number of inverted centers and units among those checked at node
+! node_idx, on the images of the current path
    type(stereo_checks_t), intent(in) :: checks
    type(array_trees_t), intent(in) :: cache_arrays
    integer(IK), intent(in) :: node_idx
@@ -572,25 +576,7 @@ function count_checked(checks, cache_arrays, node_idx) result(n_inverted)
    n_inverted = 0
    do i = 1, size(checks%checked(node_idx)%u)
       if (is_inverted(checks%checked(node_idx)%u(i), cache_arrays%adjcs1, cache_arrays%adjcs2, &
-            checks%tags1, checks%tags2, checks%images)) n_inverted = n_inverted + 1
-   end do
-end function
-
-function count_checked_all(checks, cache_arrays, mapping1) result(n_inverted)
-! Number of inverted centers among all those the searches check, for a
-! complete mapping (e.g. one not found by a search, such as the greedy one)
-   type(stereo_checks_t), intent(in) :: checks
-   type(array_trees_t), intent(in) :: cache_arrays
-   integer(IK), dimension(:), intent(in) :: mapping1
-   integer(IK) :: n_inverted
-   integer(IK) :: u, i
-
-   n_inverted = 0
-   do u = 1, size(checks%checked)
-      do i = 1, size(checks%checked(u)%u)
-         if (is_inverted(checks%checked(u)%u(i), cache_arrays%adjcs1, cache_arrays%adjcs2, &
-               checks%tags1, checks%tags2, mapping1)) n_inverted = n_inverted + 1
-      end do
+            checks%stereo, checks%images)) n_inverted = n_inverted + 1
    end do
 end function
 
