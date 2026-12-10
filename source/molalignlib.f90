@@ -312,10 +312,10 @@ subroutine molalignlib_conformsd(                                   &
 !                    follow through a planar geometry (the tree is built
 !                    with nesting and the searches check the centers along
 !                    the path; see assignment_tree).
-!                    The few centers the search cannot resolve, and the
-!                    atoms paired after the search (dummy atoms, and
-!                    hydrogens with c_heavy_flag), are repaired afterwards
-!                    (pair_setup). With
+!                    The isomer solutions, and the atoms paired after the
+!                    search (dummy atoms, and hydrogens with c_heavy_flag),
+!                    are kept by a search over the symmetries of the first
+!                    molecule (pair_setup, stereo_repair). With
 !                    c_align_flag the records are ranked by the number of
 !                    centers inverted, then by RMSD. Only used with
 !                    c_remap_flag. Can be combined with c_prune_flag.

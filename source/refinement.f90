@@ -62,7 +62,6 @@ private
 public refine_hna_partition
 public build_cache_arrays
 public delete_hna_chain
-public MAX_NEST_COMBINATIONS
 
 ! Stereo nesting (build_cache_arrays with nest_tags; Alternative A of the
 ! stereo design note). A tagged center of molecule 1 whose members (the
@@ -76,19 +75,16 @@ public MAX_NEST_COMBINATIONS
 ! enclosing loops skip it because it is no longer a leaf. Applied at every
 ! level, this puts the members of every center on one root-to-node path, so
 ! the search only needs to check each center at the node that fixes its
-! last member (assignment_nested). A part nested here multiplies the
-! choices of its subtree by those of the path above it, so the product of
-! the sizes of the parts nested after one path is capped at
-! MAX_NEST_COMBINATIONS; parts beyond the cap stay siblings and their
-! centers are left to the post-search repair.
-integer(IK), parameter :: MAX_NEST_COMBINATIONS = 4096
+! last member (see assignment_tree). A part nested here multiplies the
+! choices of its subtree by those of the path above it; nesting is never
+! limited, so the searches check every center.
 
 type :: nest_t
    logical(LK) :: on = .FALSE.
    ! Tags of molecule 1 (nonzero for centers)
    integer(IK), dimension(:), allocatable :: tags1
-   ! Parts nested, and parts left as siblings by the cap
-   integer(IK) :: n_nested = 0, n_capped = 0
+   ! Parts nested
+   integer(IK) :: n_nested = 0
 end type
 
 ! Pointer to a candidate list, for the stack of enclosing lists
@@ -597,8 +593,7 @@ subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_b
 ! Add to new_branch_parts (the candidates of the path just built) every part
 ! that is still a leaf in lists and holds a member of a tagged center with a
 ! member among the atoms the path moved (those whose part changed since
-! leaf_before), as long as the product of the sizes of the parts added stays
-! within MAX_NEST_COMBINATIONS (see nest_t)
+! leaf_before) (see nest_t)
    type(adjc_t), dimension(:), intent(in) :: adjcs1
    type(level_chain_t), pointer, intent(in) :: hna_chain
    type(nest_t), intent(inout) :: nest
@@ -610,7 +605,7 @@ subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_b
    logical(LK), dimension(size(adjcs1)) :: marked
    type(partref_node_t), pointer :: partref
    type(partition_node_t), pointer :: part
-   integer(IK) :: a, j, l, product
+   integer(IK) :: a, j, l
 
    call leaf_parts_of_atoms(hna_chain, leaf_after)
 
@@ -626,20 +621,14 @@ subroutine nest_coupled_parts(adjcs1, hna_chain, nest, leaf_before, lists, new_b
    if (.not. any(marked)) return
 
    ! Leaf parts holding a member of one of them, innermost list first
-   product = 1
    do l = size(lists), 1, -1
       partref => lists(l)%p%first_partref
       do while (associated(partref))
          part => partref%part
          if (part%n_child == 0) then
             if (holds_member(part) .and. .not. in_list(new_branch_parts, part)) then
-               if (product*part%n_item1 > MAX_NEST_COMBINATIONS) then
-                  nest%n_capped = nest%n_capped + 1
-               else
-                  product = product*part%n_item1
-                  call add_branch_part(new_branch_parts, part)
-                  nest%n_nested = nest%n_nested + 1
-               end if
+               call add_branch_part(new_branch_parts, part)
+               nest%n_nested = nest%n_nested + 1
             end if
          end if
          partref => partref%nextref
@@ -685,7 +674,7 @@ contains
 
 end subroutine
 
-subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code, nest_tags, n_nested, n_capped)
+subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_code, nest_tags, n_nested)
 ! Self-consistent HNA partition (build_schna_chain) and assignment tree
 ! (build_assignment_tree) of both molecules, in the array form used by the
 ! searches (assignment_tree and the search modules). The linked lists are
@@ -705,14 +694,14 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 ! from the atom types split by topological invariants (topology_classes),
 ! which are the same in isomorphic graphs.
 ! With nest_tags (the stereo tags of molecule 1), parts coupled by a tagged
-! center are nested (see nest_t); n_nested and n_capped return how many
-! parts the last build nested and how many the cap left as siblings.
+! center are nested (see nest_t); n_nested returns how many parts the last
+! build nested.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
    integer(IK), dimension(:), intent(in), optional :: nest_tags
-   integer(IK), intent(out), optional :: n_nested, n_capped
+   integer(IK), intent(out), optional :: n_nested
    ! Local variables
    type(level_chain_t), pointer :: hna_chain
    type(partition_node_t), pointer :: hna_tree
@@ -743,7 +732,6 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
          choices%n_split = 0
          choices%failed_split = 0
          nest%n_nested = 0
-         nest%n_capped = 0
          call build_assignment_tree(adjcs1, adjcs2, hna_chain%last_level, choices, &
                cache_arrays, error_code, nest)
          if (error_code /= ERROR_NOT_CONFORMERS) exit
@@ -766,7 +754,6 @@ subroutine build_cache_arrays(adjcs1, adjcs2, atomtypes, cache_arrays, error_cod
 
    call delete_hna_chain(hna_chain, hna_tree)
    if (present(n_nested)) n_nested = nest%n_nested
-   if (present(n_capped)) n_capped = nest%n_capped
 end subroutine
 
 subroutine build_assignment_tree( adjcs1, adjcs2, hna_level, choices, cache_arrays, error_code, nest)

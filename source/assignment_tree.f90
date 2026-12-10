@@ -43,10 +43,10 @@ module assignment_tree
 ! last member, on the images of the pairs fixed on the path
 ! (stereo_checks_t%images). The checks depend only on the path, so the
 ! children of a node stay independent and the searches rank the choices of
-! each child by inverted centers, then distance. Centers whose members are
-! not on one path (left by the nesting cap) are not checked by the searches
-! (n_unsupported) and are left to the post-search repair
-! (stereo_tags::fix_inverted_centers).
+! each child by inverted centers, then distance. Every tagged center is
+! checked: a center whose members are not on one path means the tree was
+! not built with nesting on these tags, which build_stereo_checks treats as
+! an internal error.
 !
 ! The atoms of a self-consistent part need not all be equivalent under
 ! automorphisms (e.g. in regular graphs, or rings of different sizes whose
@@ -87,7 +87,7 @@ public count_checked_all
 ! the tags they are checked with, and the images of the pairs fixed on the
 ! current path of a search (0 elsewhere)
 type :: stereo_checks_t
-   integer(IK) :: n_center = 0, n_unsupported = 0
+   integer(IK) :: n_center = 0
    type(int_list), dimension(:), allocatable :: checked
    integer(IK), dimension(:), allocatable :: tags1, tags2
    integer(IK), dimension(:), allocatable :: images
@@ -485,9 +485,9 @@ end subroutine
 
 subroutine build_stereo_checks(cache_arrays, stereo, checks)
 ! Node at which each tagged center of molecule 1 is checked: the deepest
-! fixing node of its members, when the fixing nodes of the others are its
-! ancestors (see the module header). stereo must hold the tags of the bond
-! graphs of cache_arrays.
+! fixing node of its members, whose fixing nodes are all its ancestors on a
+! tree built with nesting on stereo%tags1 (see the module header). stereo
+! must hold the tags of the bond graphs of cache_arrays.
    type(array_trees_t), intent(inout) :: cache_arrays
    type(stereo_t), intent(in) :: stereo
    type(stereo_checks_t), intent(out) :: checks
@@ -553,12 +553,10 @@ subroutine build_stereo_checks(cache_arrays, stereo, checks)
          if (w /= member_nodes(i)) on_path = .FALSE.
       end do
 
-      if (on_path) then
-         checks%n_center = checks%n_center + 1
-         checks%checked(deepest)%u = [checks%checked(deepest)%u, a]
-      else
-         checks%n_unsupported = checks%n_unsupported + 1
-      end if
+      if (.not. on_path) error stop 'build_stereo_checks: a center is not on one path (tree not nested on these tags)'
+
+      checks%n_center = checks%n_center + 1
+      checks%checked(deepest)%u = [checks%checked(deepest)%u, a]
    end do
 end subroutine
 

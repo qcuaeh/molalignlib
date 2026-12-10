@@ -23,12 +23,15 @@ module pair_setup
 ! (complete_pair_mapping).
 !
 ! With keepstereo_flag and remap_flag, prepare_bonded_pair also tags the
-! sp3 centers of both molecules (see stereo_tags). The searches use the
-! tags of the included atoms; afterwards repair_pair_mapping repairs the
-! few centers a search leaves inverted, and complete_pair_mapping keeps
-! the handedness of the centers whose excluded atoms (dummy atoms, and
-! hydrogens with heavy_flag) it pairs. A repair exchanges the images of two equivalent
-! terminal atoms of an inverted center, which keeps the bond graph.
+! sp3 centers of both molecules (see stereo_tags), including those that
+! keep a single excluded neighbour (a CH seen without its hydrogen). The
+! searches use the tags of the included atoms; repair_pair_mapping then
+! keeps the handedness of the results that did not come from a stereo
+! search (the isomer solutions), and complete_pair_mapping that of the
+! centers whose excluded atoms (dummy atoms, and hydrogens with heavy_flag)
+! it pairs. Both search the symmetries of molecule 1 (stereo_repair), which
+! keeps the adjacency difference. Without align_flag, repair_pair_mapping
+! also re-pairs every result in the frame where its RMSD is computed.
 !
 ! The routines report errors through error_code and never stop, so the C
 ! bindings can return the code; the programs pass it to stop_on_pair_error,
@@ -47,6 +50,7 @@ use assorting
 use flags
 use error_codes
 use stereo_tags
+use stereo_repair
 implicit none
 private
 public molpair_t
@@ -111,6 +115,9 @@ type :: molpair_t
    ! remap_flag; unallocated otherwise)
    type(stereo_t) :: stereo, full_stereo
    type(adjc_t), dimension(:), allocatable :: full_adjcs1, full_adjcs2
+   ! Number of excluded neighbours of every included atom (set with the
+   ! stereo tags when atoms are excluded)
+   integer(IK), dimension(:), allocatable :: n_hidden1, n_hidden2
 end type
 
 contains
@@ -331,19 +338,26 @@ subroutine set_stereo_tags(pair)
 ! Stereo tags of both molecules, from their unweighted coordinates
 ! (molecule 2 reflected with mirror_flag; translations do not change the
 ! tags). When atoms are excluded from the search (hydrogens with
-! heavy_flag, dummy atoms) also those of all atoms, to repair the excluded
-! atoms that complete_pair_mapping pairs by distance; the bond types of
-! excluded atoms were never validated, so their bond graphs are untyped.
+! heavy_flag, dummy atoms) also those of all atoms, to keep the handedness
+! of the centers whose excluded atoms complete_pair_mapping pairs; the bond
+! types of excluded atoms were never validated, so their bond graphs are
+! untyped. The tags of the included atoms then count the excluded
+! neighbours, so that a center with a single one (CH) is tagged too (see
+! stereo_tags::compute_stereo_tags).
    type(molpair_t), intent(inout) :: pair
-
-   call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1)
-   call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2)
 
    if (size(pair%atomset1) < pair%n_padding .or. size(pair%atomset2) < pair%n_padding) then
       call untyped_adjcs(pair%n_padding, pair%bonds1, pair%full_adjcs1)
       call untyped_adjcs(pair%n_padding, pair%bonds2, pair%full_adjcs2)
       call compute_stereo_tags(pair%full_adjcs1, pair%full_coords1, pair%full_stereo%tags1)
       call compute_stereo_tags(pair%full_adjcs2, pair%full_coords2, pair%full_stereo%tags2)
+      pair%n_hidden1 = pair%full_adjcs1(pair%atomset1)%n_adj - pair%adjcs1%n_adj
+      pair%n_hidden2 = pair%full_adjcs2(pair%atomset2)%n_adj - pair%adjcs2%n_adj
+      call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1, n_hidden=pair%n_hidden1)
+      call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2, n_hidden=pair%n_hidden2)
+   else
+      call compute_stereo_tags(pair%adjcs1, pair%coords1, pair%stereo%tags1)
+      call compute_stereo_tags(pair%adjcs2, pair%coords2, pair%stereo%tags2)
    end if
 end subroutine
 
@@ -396,33 +410,49 @@ subroutine superpose_pair(pair, mapping1, rotquat, full_coords2r, rmsd)
 end subroutine
 
 subroutine repair_pair_mapping(pair, mapping1, n_left)
-! Repair the centers that mapping1 (included atoms) inverts, choosing among
-! the possible exchanges in the frame where molecule 2 is superposed under
-! mapping1 (as molecule 2 is placed without align_flag); see
-! stereo_tags::fix_inverted_centers. n_left is the number of centers left
-! inverted. Nothing to do (n_left = 0) when the pair has no stereo tags.
+! Search the symmetries of molecule 1 (stereo_repair) for the mapping with
+! the adjacency difference of mapping1 (included atoms) that inverts the
+! fewest centers and then has the lowest RMSD, in the frame where molecule
+! 2 is superposed under mapping1 (as molecule 2 is placed without
+! align_flag). With align_flag it only runs when mapping1 inverts a center
+! (a result that did not come from a stereo search); without align_flag it
+! re-pairs every result, with or without stereo tags (then on the RMSD
+! only), since the searches that produced it did not optimize the pairing
+! in that frame. n_left is the number of centers left inverted (0 without
+! stereo tags). Nothing to do for pairs without bond graphs.
    type(molpair_t), intent(in) :: pair
    integer(IK), dimension(:), intent(inout) :: mapping1
    integer(IK), intent(out), optional :: n_left
    ! Local variables
    real(RK) :: fit_rotquat(4)
    real(RK), dimension(:,:), allocatable :: fit_coords2
+   integer(IK), dimension(:), allocatable :: tags1, tags2
    integer(IK) :: n_fixed, n_unfixed
 
    n_unfixed = 0
+   if (present(n_left)) n_left = 0
+   if (.not. allocated(pair%adjcs1)) return
+   if (.not. allocated(pair%stereo%tags1) .and. align_flag) return
 
    if (allocated(pair%stereo%tags1)) then
-      if (align_flag) then
-         fit_rotquat = least_rotquat(mapping1, pair%wcoords1, pair%wcoords2)
-         fit_coords2 = rotated_coords(pair%coords2, fit_rotquat, pair%center1)
-      else
-         fit_coords2 = pair%coords2
-      end if
-
-      call fix_inverted_centers(pair%atomtypes%itemdir1, pair%adjcs1, pair%adjcs2, &
-            pair%stereo%tags1, pair%stereo%tags2, pair%coords1, fit_coords2, &
-            mapping1, n_fixed, n_unfixed)
+      tags1 = pair%stereo%tags1
+      tags2 = pair%stereo%tags2
+   else
+      allocate (tags1(size(mapping1)), tags2(size(mapping1)))
+      tags1 = 0
+      tags2 = 0
    end if
+
+   if (align_flag) then
+      fit_rotquat = least_rotquat(mapping1, pair%wcoords1, pair%wcoords2)
+      fit_coords2 = rotated_coords(pair%coords2, fit_rotquat, pair%center1)
+   else
+      fit_coords2 = pair%coords2
+   end if
+
+   call repair_by_symmetry(pair%atomtypes%itemdir1, pair%adjcs1, pair%adjcs2, tags1, tags2, &
+         pair%coords1, fit_coords2, mapping1, n_fixed, n_unfixed, weights=pair%weights1, &
+         always=.not. align_flag)
 
    if (present(n_left)) n_left = n_unfixed
 end subroutine
@@ -432,23 +462,31 @@ subroutine complete_pair_mapping(pair, mapping1, full_coords2r, full_mapping1)
 ! atoms, pairing the excluded atoms in the frame of full_coords2r (see
 ! molecule::complete_mapping). When the pair has stereo tags of all atoms
 ! (keepstereo_flag with excluded atoms), the centers that the pairing of the
-! excluded atoms inverts are repaired (stereo_tags::fix_inverted_centers);
-! the RMSD covers the included atoms only, so it does not change.
+! excluded atoms inverts are repaired by a search over the symmetries of
+! molecule 1 that keep the images of the included atoms (stereo_repair);
+! the RMSD covers the included atoms only, so it does not change. A center
+! with a single excluded neighbour is kept by the search itself (see
+! set_stereo_tags), so only centers whose configurations genuinely differ
+! are left inverted.
    type(molpair_t), intent(in) :: pair
    integer(IK), dimension(:), intent(in) :: mapping1
    real(RK), dimension(:,:), intent(in) :: full_coords2r
    integer(IK), dimension(:), allocatable, intent(out) :: full_mapping1
    ! Local variables
    integer(IK) :: n_fixed, n_unfixed
+   logical(LK), dimension(:), allocatable :: fixed
 
    call complete_mapping(pair%atomset1, pair%atomset2, mapping1, pair%atoms1, pair%atoms2, &
          pair%n_atom1, pair%n_atom2, pair%bonds1, pair%bonds2, pair%full_coords1, full_coords2r, &
          full_mapping1)
 
    if (allocated(pair%full_stereo%tags1)) then
-      call fix_inverted_centers(pair%atoms1%elnum, pair%full_adjcs1, pair%full_adjcs2, &
+      allocate (fixed(size(full_mapping1)))
+      fixed = .FALSE.
+      fixed(pair%atomset1) = .TRUE.
+      call repair_by_symmetry(pair%atoms1%elnum, pair%full_adjcs1, pair%full_adjcs2, &
             pair%full_stereo%tags1, pair%full_stereo%tags2, pair%full_coords1, full_coords2r, &
-            full_mapping1, n_fixed, n_unfixed)
+            full_mapping1, n_fixed, n_unfixed, fixed)
    end if
 end subroutine
 

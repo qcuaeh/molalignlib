@@ -25,6 +25,7 @@ assorting.f90
 refinement.f90
 pruning_atoms.f90
 stereo_tags.f90
+stereo_repair.f90
 assignment_atoms.f90
 assignment_tree.f90
 assignment_global.f90

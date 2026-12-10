@@ -30,7 +30,8 @@ module stereo_tags
 ! Tag of center c with neighbours (a1..ak) in adjacency-list order, from the
 ! unit bond vectors u_i of c to a_i:
 !   k = 4:  V = det[u2 - u1, u3 - u1, u4 - u1] / IDEAL_VOLUME4
-!   k = 3:  V = det[u1, u2, u3] / IDEAL_VOLUME3   (the lone pair is a fixed
+!   k = 3:  V = det[u1, u2, u3] / IDEAL_VOLUME3   (the lone pair, or the one
+!           neighbour excluded from the search, is a fixed
 !           fourth substituent)
 !   tag = sign(V), or 0 (no constraint) when |V| < PYRAMIDAL_TOL.
 ! V is the signed volume of the simplex of the substituent directions, which
@@ -62,7 +63,6 @@ public compute_stereo_tags
 public neighbour_parity
 public is_inverted
 public count_inverted_centers
-public fix_inverted_centers
 public untyped_adjcs
 
 ! Tags of the atoms of both molecules (+1, -1, or 0 for no constraint),
@@ -139,25 +139,37 @@ function same_neighbours(adjc, ref_adjc) result(same)
    same = .TRUE.
 end function
 
-subroutine compute_stereo_tags(adjcs, coords, tags, ref_adjcs)
+subroutine compute_stereo_tags(adjcs, coords, tags, ref_adjcs, n_hidden)
 ! Tags of every atom of one molecule, relative to the order of adjcs (see
 ! the module header). With ref_adjcs (the unedited bond graph, when adjcs
 ! is a graph edited to agree with the graph of the other molecule) atoms
 ! whose bonds were edited get no tag: their substituents are not those of
 ! the structure, so their handedness means nothing.
+! n_hidden is, for every atom of adjcs, its number of neighbours excluded
+! from the search (hydrogens with heavy_flag, dummy atoms). An atom with
+! three neighbours in adjcs and exactly one excluded (a CH or NH+ center
+! seen without its hydrogen) is tagged as a three-substituent center, the
+! excluded neighbour taking the place of the lone pair. Its image has the
+! same single excluded neighbour, so the search can keep its handedness;
+! centers with two or more excluded neighbours are left to the pairing of
+! the excluded atoms, which can exchange them.
    type(adjc_t), dimension(:), intent(in) :: adjcs
    real(RK), dimension(:,:), intent(in) :: coords
    integer(IK), dimension(:), allocatable, intent(out) :: tags
    type(adjc_t), dimension(:), intent(in), optional :: ref_adjcs
+   integer(IK), dimension(:), intent(in), optional :: n_hidden
    integer(IK) :: i, n
    real(RK) :: u(3, 4), volume
+   logical(LK) :: hidden_fourth
 
    allocate (tags(size(adjcs)))
    tags = 0
 
    do i = 1, size(adjcs)
       n = adjcs(i)%n_adj
-      if (n < MIN_CENTER_BONDS .or. n > 4) cycle
+      hidden_fourth = .FALSE.
+      if (present(n_hidden)) hidden_fourth = n == 3 .and. n_hidden(i) == 1
+      if ((n < MIN_CENTER_BONDS .or. n > 4) .and. .not. hidden_fourth) cycle
       if (present(ref_adjcs)) then
          if (.not. same_neighbours(adjcs(i), ref_adjcs(i))) cycle
       end if
@@ -270,81 +282,6 @@ function count_inverted_centers(adjcs1, adjcs2, tags1, tags2, mapping1) result(n
       if (is_inverted(i, adjcs1, adjcs2, tags1, tags2, mapping1)) n_inverted = n_inverted + 1
    end do
 end function
-
-subroutine fix_inverted_centers(types1, adjcs1, adjcs2, tags1, tags2, coords1, coords2, &
-      mapping1, n_fixed, n_left)
-! Repair, after a search, the centers that the complete mapping mapping1
-! inverts by exchanging the images of two equivalent terminal substituents:
-! same type in types1, same bond type to the center, and no other bond in
-! either structure, e.g. two hydrogens of a methyl or methylene group. The
-! exchange is a transposition, so it reverses the parity of the center and
-! cures it, and it changes no bond, so the adjacency difference is kept.
-! Among the possible exchanges the one that adds the least squared distance
-! between coords1 and coords2 is taken, so they should be superposed under
-! mapping1. Terminal atoms are bonded to their center only, so the repairs
-! of different centers are independent. n_left is the number of inverted
-! centers left: those without such a pair (e.g. a tert-butyl carbon whose
-! methyl groups are permuted oddly, which needs whole branches exchanged,
-! as the search does by nesting the coupled parts; see assignment_tree).
-   integer(IK), dimension(:), intent(in) :: types1
-   type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
-   integer(IK), dimension(:), intent(in) :: tags1, tags2
-   real(RK), dimension(:,:), intent(in) :: coords1, coords2
-   integer(IK), dimension(:), intent(inout) :: mapping1
-   integer(IK), intent(out) :: n_fixed, n_left
-   integer(IK) :: i, j, k, p, q, mp, mq, best_p, best_q
-   real(RK) :: cost, best_cost
-
-   n_fixed = 0
-   n_left = 0
-
-   do i = 1, size(adjcs1)
-      if (tags1(i) == 0) cycle
-      if (.not. is_inverted(i, adjcs1, adjcs2, tags1, tags2, mapping1)) cycle
-
-      best_p = 0
-      best_q = 0
-      best_cost = huge(best_cost)
-
-      do j = 1, adjcs1(i)%n_adj - 1
-         p = adjcs1(i)%list(j)
-         if (adjcs1(p)%n_adj /= 1) cycle
-         do k = j + 1, adjcs1(i)%n_adj
-            q = adjcs1(i)%list(k)
-            if (adjcs1(q)%n_adj /= 1) cycle
-            if (types1(p) /= types1(q)) cycle
-            if (adjcs1(i)%bondtype(j) /= adjcs1(i)%bondtype(k)) cycle
-            mp = mapping1(p)
-            mq = mapping1(q)
-            if (adjcs2(mp)%n_adj /= 1 .or. adjcs2(mq)%n_adj /= 1) cycle
-
-            cost = sum((coords1(:, p) - coords2(:, mq))**2) &
-                 + sum((coords1(:, q) - coords2(:, mp))**2) &
-                 - sum((coords1(:, p) - coords2(:, mp))**2) &
-                 - sum((coords1(:, q) - coords2(:, mq))**2)
-            if (cost < best_cost) then
-               best_cost = cost
-               best_p = p
-               best_q = q
-            end if
-         end do
-      end do
-
-      if (best_p > 0) then
-         mp = mapping1(best_p)
-         mapping1(best_p) = mapping1(best_q)
-         mapping1(best_q) = mp
-         n_fixed = n_fixed + 1
-         if (RUN_DEBUG_TESTS) then
-            if (is_inverted(i, adjcs1, adjcs2, tags1, tags2, mapping1)) then
-               error stop 'fix_inverted_centers: a transposition did not cure the center'
-            end if
-         end if
-      else
-         n_left = n_left + 1
-      end if
-   end do
-end subroutine
 
 subroutine untyped_adjcs(n_atom, bonds, adjcs)
 ! Adjacency lists of all n_atom atoms (full indices, padding included) with

@@ -80,7 +80,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    type(stereo_t), intent(in), optional :: stereo
 
    ! Local variables
-   integer(IK) :: i, n_inverted, new_n_inverted, n_nested, n_capped
+   integer(IK) :: i, n_inverted, new_n_inverted, n_nested
    type(stereo_checks_t) :: checks
    integer(IK), dimension(:), allocatable :: mapping1, new_mapping
    real(RK), dimension(:,:), allocatable :: coords2r
@@ -93,13 +93,12 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches; with stereo, coupled parts are nested
-   call build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, &
-         n_nested, n_capped)
+   call build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, n_nested)
    if (error_code /= SUCCESS) return
 
    if (printassigntree_flag) then
       call print_assignment_tree_array( atomtypes, cache_arrays)
-      if (present(stereo)) call print_stereo_checks( checks, n_nested, n_capped)
+      if (present(stereo)) call print_stereo_checks( checks, n_nested)
    end if
 
    call reset_register( register)
@@ -215,17 +214,16 @@ subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2
    type(array_trees_t) :: cache_arrays
    type(stereo_checks_t) :: checks
    real(RK) :: mapdist
-   integer(IK) :: n_inverted, n_nested, n_capped
+   integer(IK) :: n_inverted, n_nested
 
    ! Self-consistent HNA partition and assignment tree, in the array form
    ! used by the searches; with stereo, coupled parts are nested
-   call build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, &
-         n_nested, n_capped)
+   call build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, n_nested)
    if (error_code /= SUCCESS) return
 
    if (printassigntree_flag) then
       call print_assignment_tree_array( atomtypes, cache_arrays)
-      if (present(stereo)) call print_stereo_checks( checks, n_nested, n_capped)
+      if (present(stereo)) call print_stereo_checks( checks, n_nested)
    end if
 
    if (present(stereo)) then
@@ -235,25 +233,23 @@ subroutine assign_mapping_conformer( adjcs1, adjcs2, atomtypes, coords1, coords2
    end if
 end subroutine
 
-subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, &
-      n_nested, n_capped)
+subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, stereo, checks, n_nested)
 ! Assignment tree of the conformer searches (refinement::build_cache_arrays).
 ! With stereo it is built with nesting on the tags of molecule 1, and checks
-! tells at which node each tagged center is checked; n_nested and n_capped
-! are the parts nested and those the nesting cap left as siblings.
+! tells at which node each tagged center is checked; n_nested is the number
+! of parts nested.
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    type(array_trees_t), intent(out) :: cache_arrays
    integer(IK), intent(out) :: error_code
    type(stereo_t), intent(in), optional :: stereo
    type(stereo_checks_t), intent(out) :: checks
-   integer(IK), intent(out) :: n_nested, n_capped
+   integer(IK), intent(out) :: n_nested
 
    n_nested = 0
-   n_capped = 0
    if (present(stereo)) then
       call build_cache_arrays( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, &
-            stereo%tags1, n_nested, n_capped)
+            stereo%tags1, n_nested)
       if (error_code /= SUCCESS) return
       call build_stereo_checks( cache_arrays, stereo, checks)
    else
@@ -261,15 +257,14 @@ subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, ster
    end if
 end subroutine
 
-subroutine print_stereo_checks( checks, n_nested, n_capped)
-! Print how many tagged centers the searches check, how many parts the tree
-! builder nested, and how many centers are left to the caller
+subroutine print_stereo_checks( checks, n_nested)
+! Print how many tagged centers the searches check and how many parts the
+! tree builder nested
    type(stereo_checks_t), intent(in) :: checks
-   integer(IK), intent(in) :: n_nested, n_capped
+   integer(IK), intent(in) :: n_nested
 
-   write (output_unit, '(A,I0,A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ' (nested parts: ', &
-         n_nested, ', left by the cap: ', n_capped, ')'
-   write (output_unit, '(A,I0)') 'Stereo centers not handled by the search: ', checks%n_unsupported
+   write (output_unit, '(A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ' (nested parts: ', &
+         n_nested, ')'
    write (output_unit, *)
 end subroutine
 
