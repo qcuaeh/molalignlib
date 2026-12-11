@@ -42,7 +42,7 @@ enum, bind(c)
    enumerator :: ERROR_NOT_ISOMERS              = 1
    ! Atom types differ in input order.
    enumerator :: ERROR_ATOM_TYPE_MISMATCH       = 2
-   ! More molecular fragments than max_frags.
+   ! More molecular fragments than max_frag.
    enumerator :: ERROR_TOO_MANY_FRAGMENTS       = 3
    ! Bonds differ in input order.
    enumerator :: ERROR_BOND_MISMATCH            = 4

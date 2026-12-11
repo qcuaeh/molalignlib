@@ -20,7 +20,7 @@ module assignment_tree
 ! individualization of a pair of a split part, replay of the refinement
 ! recorded in the links of a node, export of the result, and the stereo
 ! checks of keepstereo_flag (stereo_checks_t): sp3 centers and, with
-! usebondtype_flag, E/Z units.
+! usebondlabel_flag, E/Z units.
 ! See J. Chem. Theory Comput., doi:10.1021/acs.jctc.6c00545.
 !
 ! Each assignment tree node is a branch point that owns a split part: a leaf

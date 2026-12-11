@@ -98,15 +98,15 @@ integer(HASH_KIND), parameter :: HASH_MULTIPLIER = 1000003_HASH_KIND
 
 contains
 
-subroutine allocate_register(register, max_records)
+subroutine allocate_register(register, max_record)
    type(register_t), intent(inout) :: register
-   integer(IK), intent(in) :: max_records
+   integer(IK), intent(in) :: max_record
 
-   if (max_records < 1) then
-      error stop 'max_records is less than 1'
+   if (max_record < 1) then
+      error stop 'max_record is less than 1'
    end if
 
-   allocate (register%records(max_records))
+   allocate (register%records(max_record))
 end subroutine
 
 subroutine reset_register(register)

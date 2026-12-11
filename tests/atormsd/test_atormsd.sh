@@ -4,7 +4,7 @@ unalias -a
 
 run_tests() {
    testdir=$1
-   options=(-align -remap -printstats -maxrecords 10 -prune "$1" -coords xyz)
+   options=(-align -remap -printstats -maxrecord 10 -prune "$1" -coords xyz)
    while read name; do
       echo -n "Running test $testdir/$name... "
       if $write_test; then

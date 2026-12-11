@@ -50,7 +50,7 @@ real(RK) :: rmsd
 real(RK) :: rotquat(4)
 real(RK), dimension(:,:), allocatable :: full_coords2r
 integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-integer(IK) :: max_records, max_trials, min_freq, max_frags
+integer(IK) :: max_record, max_trial, min_freq, max_frag
 integer(IK) :: in_unit
 integer(IK) :: error_code
 integer(IK) :: i
@@ -63,7 +63,7 @@ align_flag = .FALSE.
 remap_flag = .FALSE.
 massweight_flag = .FALSE.
 rebond_flag = .FALSE.
-usebondtype_flag = .FALSE.
+usebondlabel_flag = .FALSE.
 useatomlabel_flag = .FALSE.
 random_flag = .FALSE.
 printstats_flag = .FALSE.
@@ -73,10 +73,10 @@ prune_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
-max_records = MAX_RECORDS_DEFAULT
+max_record = MAX_RECORD_DEFAULT
 min_freq = MIN_FREQ_CONFO_DEFAULT
-max_trials = MAX_TRIALS_DEFAULT
-max_frags = MAX_FRAGS_DEFAULT
+max_trial = MAX_TRIAL_DEFAULT
+max_frag = MAX_FRAG_DEFAULT
 bond_tol = BOND_TOL_DEFAULT
 
 ! Print the usage when no arguments are given
@@ -100,8 +100,8 @@ do while (get_arg(arg))
       rebond_flag = .TRUE.
    case ('-bondtol')
       call read_optarg( arg, bond_tol)
-   case ('-usebondtype')
-      usebondtype_flag = .TRUE.
+   case ('-usebondlabel')
+      usebondlabel_flag = .TRUE.
    case ('-useatomlabel')
       useatomlabel_flag = .TRUE.
    case ('-heavy')
@@ -116,12 +116,12 @@ do while (get_arg(arg))
       prune_flag = .TRUE.
    case ('-minfreq')
       call read_optarg( arg, min_freq, 1)
-   case ('-maxtrials')
-      call read_optarg( arg, max_trials, 1)
-   case ('-maxfrags')
-      call read_optarg( arg, max_frags, 1)
-   case ('-maxrecords')
-      call read_optarg( arg, max_records, 1)
+   case ('-maxtrial')
+      call read_optarg( arg, max_trial, 1)
+   case ('-maxfrag')
+      call read_optarg( arg, max_frag, 1)
+   case ('-maxrecord')
+      call read_optarg( arg, max_record, 1)
    case ('-coords')
       coords_flag = .TRUE.
       call read_optarg( arg, out_format)
@@ -158,14 +158,14 @@ case default
    stop
 end select
 
-! Bonds perceived from geometry (-rebond) are untyped, so -usebondtype has
+! Bonds perceived from geometry (-rebond) are untyped, so -usebondlabel has
 ! no effect with them
-if (rebond_flag) usebondtype_flag = .FALSE.
+if (rebond_flag) usebondlabel_flag = .FALSE.
 
 ! Pad the smaller molecule, select the included atoms, collect their atom
 ! types and build their bond graphs. With -rebond, bonds are perceived from
 ! geometry instead of the files, with tolerance bond_tol (-bondtol,
-! BOND_TOL_DEFAULT by default). With -usebondtype, invalid bond types
+! BOND_TOL_DEFAULT by default). With -usebondlabel, invalid bond types
 ! between included atoms are rejected and the edges used by the refinement
 ! carry the bond types; without it only connectivity counts. The number of
 ! fragments is counted on the bond graph of the included atoms, which is
@@ -174,21 +174,21 @@ if (rebond_flag) usebondtype_flag = .FALSE.
 ! pair_setup::molpair_t); complete_pair_mapping turns mapping1 into
 ! full_mapping1 over all (padded) atoms. With -keepstereo (and -remap) the
 ! pair also gets the stereo tags of both molecules.
-call prepare_bonded_pair( atoms1, atoms2, bonds1, bonds2, max_frags, pair, error_code)
+call prepare_bonded_pair( atoms1, atoms2, bonds1, bonds2, max_frag, pair, error_code)
 call stop_on_pair_error( pair, error_code)
 
 if (remap_flag) then
 
    if (align_flag) then
 
-      call allocate_register( register, max_records)
+      call allocate_register( register, max_record)
       if (keepstereo_flag) then
          call optimize_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-               pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code, &
+               pair%wcoords1, pair%wcoords2, min_freq, max_trial, register, error_code, &
                pair%stereo)
       else
          call optimize_mapping_conformer( pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-               pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
+               pair%wcoords1, pair%wcoords2, min_freq, max_trial, register, error_code)
       end if
       if (error_code /= 0) then
          write (error_unit, '(A)') 'These molecules are not conformers'
@@ -273,22 +273,22 @@ subroutine print_usage()
    call print_option('-rebond', 'Derive connectivity from interatomic distances')
    call print_option('-bondtol TOL', 'Bond-detection tolerance of -rebond in Angstrom (default: ' &
          // bond_tol_str // ')')
-   call print_option('-usebondtype', 'Also match bond types (no effect with -rebond)')
+   call print_option('-usebondlabel', 'Also match bond types (no effect with -rebond)')
    call print_option('-useatomlabel', 'Only match atoms with the same label (e.g. C1, C2)')
    call print_option('-heavy', 'Ignore hydrogen atoms')
    call print_option('-massweight', 'Use mass-weighted coordinates')
    call print_option('-mirror', 'Reflect molecule 2 (x -> -x) before comparison')
    call print_option('-keepstereo', 'Keep the configuration of sp3 and metal centers and, with')
-   call print_option('', '-usebondtype, of double bonds, cumulenes, amide (am) and ax bonds')
+   call print_option('', '-usebondlabel, of double bonds, cumulenes, amide (am) and ax bonds')
    call print_option('-prune', 'Branch-and-bound pruning of the assignment search')
    call print_option('-minfreq N', 'Convergence threshold of the stochastic search (default: ' &
          // str(MIN_FREQ_CONFO_DEFAULT) // ')')
-   call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &
-         // str(MAX_TRIALS_DEFAULT) // ')')
-   call print_option('-maxfrags N', 'Maximum number of molecular fragments per molecule (default: ' &
-         // str(MAX_FRAGS_DEFAULT) // ')')
-   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: ' &
-         // str(MAX_RECORDS_DEFAULT) // ')')
+   call print_option('-maxtrial N', 'Stop after at most N random orientations (default: ' &
+         // str(MAX_TRIAL_DEFAULT) // ')')
+   call print_option('-maxfrag N', 'Maximum number of molecular fragments per molecule (default: ' &
+         // str(MAX_FRAG_DEFAULT) // ')')
+   call print_option('-maxrecord N', 'Record the N lowest RMSDs found (default: ' &
+         // str(MAX_RECORD_DEFAULT) // ')')
    call print_option('-coords FORMAT', 'Write the coordinates of molecule 2 to stdout in FORMAT (xyz, sdf or mol2)')
    call print_option('-printmapping', 'Print the 1-based atom permutation after each RMSD')
    call print_option('-printassigntree', 'Print the assignment tree and its combination counts (needs -remap)')

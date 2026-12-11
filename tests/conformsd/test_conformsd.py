@@ -120,10 +120,10 @@ def parse_args():
     ap.add_argument("--heavy-only", action="store_true")
     ap.add_argument("--mass-weight", action="store_true")
     ap.add_argument("--mirror", action="store_true")
-    ap.add_argument("--use-bond-type", action="store_true")
+    ap.add_argument("--use-bond-label", action="store_true")
     ap.add_argument("--rebond", action="store_true")
     ap.add_argument("--min-freq", type=int, default=100)
-    ap.add_argument("--max-trials", type=int, default=10000)
+    ap.add_argument("--max-trial", type=int, default=10000)
     ap.add_argument("--random", action="store_true",
                     help="seed the random search from the clock")
     return ap.parse_args()
@@ -146,11 +146,11 @@ def main():
             heavy_only=args.heavy_only,
             mass_weight=args.mass_weight,
             mirror=args.mirror,
-            use_bond_type=args.use_bond_type,
+            use_bond_label=args.use_bond_label,
             rebond=args.rebond,
             random=args.random,
             min_freq=args.min_freq,
-            max_trials=args.max_trials,
+            max_trial=args.max_trial,
         ),
     }
 

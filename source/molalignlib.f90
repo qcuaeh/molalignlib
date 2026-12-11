@@ -47,8 +47,8 @@ subroutine molalignlib_atormsd(                             &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,         &
       c_mirror_flag, c_useatomlabel_flag,                               &
       c_printstats_flag, c_random_flag,                                   &
-      c_prune_flag, c_prune_tol, c_min_freq, c_max_trials,         &
-      c_max_records,                                                   &
+      c_prune_flag, c_prune_tol, c_min_freq, c_max_trial,         &
+      c_max_record,                                                   &
       c_rmsd_list, c_mapping_list,                                       &
       c_transform_list, c_n_record, c_error_code)                  &
       bind(C, name="molalignlib_atormsd")
@@ -64,18 +64,18 @@ subroutine molalignlib_atormsd(                             &
 !   c_coords1/2    : XYZ coordinates, row-major (c_n_atom x 3), length c_n_atom*3
 !   c_prune_tol    : pruning tolerance (only used, and required, when
 !                    c_prune_flag is true; no default)
-!   c_min_freq, c_max_trials : convergence frequency and maximum number of
+!   c_min_freq, c_max_trial : convergence frequency and maximum number of
 !                    random orientations of the search (>= 1).
 !
 ! Multiple ranked candidate solutions:
-!   c_max_records (>= 1) requests up to that many ranked candidate solutions.
+!   c_max_record (>= 1) requests up to that many ranked candidate solutions.
 !   Records beyond the first are only ever produced when both c_align_flag and
 !   c_remap_flag are true (the optimize_mapping_atoms search); in every
-!   other case exactly one record is written regardless of c_max_records.
+!   other case exactly one record is written regardless of c_max_record.
 !   c_n_record reports how many were actually written; only the first
 !   c_n_record entries of c_rmsd_list, c_mapping_list, and
 !   c_transform_list are meaningful. All output arrays are flattened and
-!   must be allocated by the caller with at least c_max_records elements per
+!   must be allocated by the caller with at least c_max_record elements per
 !   record (n_padding for c_mapping_list, 16 for c_transform_list).
 !
 ! Transforms:
@@ -100,7 +100,7 @@ subroutine molalignlib_atormsd(                             &
 !
 ! c_error_code values:
 ! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
-! ERROR_INVALID_BOUND (c_min_freq, c_max_trials or c_max_records
+! ERROR_INVALID_BOUND (c_min_freq, c_max_trial or c_max_record
 ! less than 1), ERROR_INVALID_ATOMIC_NUMBER, ERROR_NO_COMPARED_ATOMS
 ! (a cluster with only dummy atoms, or only hydrogen and dummy atoms with
 ! c_heavy_flag), ERROR_NOT_ISOMERS,
@@ -127,10 +127,10 @@ subroutine molalignlib_atormsd(                             &
    logical(LK), intent(in), value :: c_printstats_flag, c_random_flag
    logical(LK), intent(in), value :: c_prune_flag
    real(RK),    intent(in), value :: c_prune_tol
-   integer(IK), intent(in), value :: c_min_freq, c_max_trials
+   integer(IK), intent(in), value :: c_min_freq, c_max_trial
 
    ! Requested number of ranked records
-   integer(IK), intent(in), value :: c_max_records
+   integer(IK), intent(in), value :: c_max_record
 
    ! Outputs
    real(RK),    dimension(*), intent(out) :: c_rmsd_list
@@ -148,24 +148,24 @@ subroutine molalignlib_atormsd(                             &
    real(RK) :: rmsd, rotquat(4)
    real(RK), dimension(:,:), allocatable :: full_coords2r
    integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-   integer(IK) :: max_records
+   integer(IK) :: max_record
    integer(IK) :: i
 
    c_error_code = SUCCESS
    c_n_record = 0
 
    ! Validate the count parameters before touching any output array
-   if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_records < 1) then
+   if (c_min_freq < 1 .or. c_max_trial < 1 .or. c_max_record < 1) then
       c_error_code = ERROR_INVALID_BOUND
       return
    end if
 
    ! Requested record count
-   max_records = c_max_records
+   max_record = c_max_record
 
    ! Initialise all requested transform slots to identity so that, even on
    ! an early error return, every slot the caller allocated is well-defined.
-   do i = 1, max_records
+   do i = 1, max_record
       call set_identity_transform(c_transform_list((i-1)*16+1:i*16))
    end do
 
@@ -209,9 +209,9 @@ subroutine molalignlib_atormsd(                             &
 
       if (align_flag) then
 
-         call allocate_register(register, max_records)
+         call allocate_register(register, max_record)
          call optimize_mapping_atoms(pair%atomtypes, prunes, &
-               pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
+               pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trial, register, c_error_code)
          if (c_error_code /= SUCCESS) return
 
          if (printstats_flag) call print_records(register)
@@ -273,10 +273,10 @@ subroutine molalignlib_conformsd(                                   &
       c_n_bond2,  c_bond_data2,                                                  &
       c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag,                &
       c_mirror_flag, c_useatomlabel_flag, c_rebond_flag, c_bond_tol,           &
-      c_usebondtype_flag, c_keepstereo_flag, c_prune_flag,                     &
+      c_usebondlabel_flag, c_keepstereo_flag, c_prune_flag,                     &
       c_printstats_flag, c_printassigntree_flag, c_random_flag,                      &
-      c_min_freq, c_max_trials, c_max_frags,                              &
-      c_max_records,                                                          &
+      c_min_freq, c_max_trial, c_max_frag,                              &
+      c_max_record,                                                          &
       c_rmsd_list, c_mapping_list,                                              &
       c_transform_list, c_n_record, c_error_code)                         &
       bind(C, name="molalignlib_conformsd")
@@ -296,11 +296,11 @@ subroutine molalignlib_conformsd(                                   &
 !                    (1-based atom indices as in the original file; type
 !                    is the code of a bond type label, see bond_types.f90,
 !                    or UNDEFINED_BOND_TYPE (1446) for a bond of undefined
-!                    type. Without c_usebondtype_flag the type is not used,
+!                    type. Without c_usebondlabel_flag the type is not used,
 !                    and any value is accepted)
 !   c_bond_tol     : bond detection tolerance (only used, and required, when
 !                    c_rebond_flag is true; no default)
-!   c_usebondtype_flag: use the bond types in the HNA refinement. Types
+!   c_usebondlabel_flag: use the bond types in the HNA refinement. Types
 !                    are compared literally, as labels; only
 !                    c_keepstereo_flag gives a meaning to 2, am and ax.
 !                    Ignored when c_rebond_flag is true (perceived bonds
@@ -315,7 +315,7 @@ subroutine molalignlib_conformsd(                                   &
 !                    arrangement of polyhedral centers (square planar,
 !                    seesaw, trigonal bipyramidal, square pyramidal,
 !                    octahedral, trigonal prismatic: cis/trans, fac/mer);
-!                    and with c_usebondtype_flag the E/Z configuration of
+!                    and with c_usebondlabel_flag the E/Z configuration of
 !                    double bonds (bond types 2 and am) and cumulenes and
 !                    the sense of chiral axes (allenes, and single bonds
 !                    labelled ax) are kept the same way (the tree is built
@@ -333,23 +333,23 @@ subroutine molalignlib_conformsd(                                   &
 !                    or without c_keepstereo_flag.
 !   c_prune_flag   : branch-and-bound pruning of the assignment search of
 !                    each orientation (assignment_pruned). Off by default.
-!   c_min_freq, c_max_trials : convergence frequency and maximum number of
+!   c_min_freq, c_max_trial : convergence frequency and maximum number of
 !                    random orientations of the stochastic search (>= 1).
-!   c_max_frags    : maximum number of molecular fragments (connected
+!   c_max_frag    : maximum number of molecular fragments (connected
 !                    components of the bond graph of the included atoms)
 !                    allowed in each molecule (>= 1; 1 by default in the
 !                    program and the Python wrapper). An atom without bonds
 !                    is a fragment of its own.
 !
 ! Multiple ranked candidate solutions:
-!   c_max_records (>= 1) requests up to that many ranked candidate solutions.
+!   c_max_record (>= 1) requests up to that many ranked candidate solutions.
 !   Records beyond the first are only ever produced when both c_align_flag and
 !   c_remap_flag are true (the optimize_mapping_conformer search); in every
-!   other case exactly one record is written regardless of c_max_records.
+!   other case exactly one record is written regardless of c_max_record.
 !   c_n_record reports how many were actually written; only the first
 !   c_n_record entries of c_rmsd_list, c_mapping_list, and
 !   c_transform_list are meaningful. All output arrays are flattened and
-!   must be allocated by the caller with at least c_max_records elements per
+!   must be allocated by the caller with at least c_max_record elements per
 !   record (n_padding for c_mapping_list, 16 for c_transform_list).
 !
 ! Transforms:
@@ -377,14 +377,14 @@ subroutine molalignlib_conformsd(                                   &
 !
 ! c_error_code values:
 ! See error_codes.f90 and molalignlib.h. This function can return SUCCESS,
-! ERROR_INVALID_BOUND (c_min_freq, c_max_trials, c_max_frags
-! or c_max_records less than 1), ERROR_INVALID_ATOMIC_NUMBER,
+! ERROR_INVALID_BOUND (c_min_freq, c_max_trial, c_max_frag
+! or c_max_record less than 1), ERROR_INVALID_ATOMIC_NUMBER,
 ! ERROR_NO_COMPARED_ATOMS (a molecule with only dummy atoms, or only
 ! hydrogen and dummy atoms with c_heavy_flag),
 ! ERROR_NOT_ISOMERS, ERROR_INVALID_BOND_TYPE (a code
 ! outside 1..MAX_BOND_TYPE) and ERROR_UNDEFINED_BOND_TYPE (a
 ! bond of undefined type, UNDEFINED_BOND_TYPE) (both only with
-! c_usebondtype_flag), ERROR_TOO_MANY_FRAGMENTS,
+! c_usebondlabel_flag), ERROR_TOO_MANY_FRAGMENTS,
 ! ERROR_ATOM_TYPE_MISMATCH and ERROR_BOND_MISMATCH (both
 ! only when c_remap_flag is false), and ERROR_NOT_CONFORMERS
 ! (only when c_remap_flag is true; passed through from the conformer
@@ -411,12 +411,12 @@ subroutine molalignlib_conformsd(                                   &
    logical(LK), intent(in), value :: c_align_flag, c_remap_flag, c_heavy_flag, c_massweight_flag
    logical(LK), intent(in), value :: c_mirror_flag, c_useatomlabel_flag, c_rebond_flag
    real(RK),    intent(in), value :: c_bond_tol
-   logical(LK), intent(in), value :: c_usebondtype_flag, c_keepstereo_flag, c_prune_flag
+   logical(LK), intent(in), value :: c_usebondlabel_flag, c_keepstereo_flag, c_prune_flag
    logical(LK), intent(in), value :: c_printstats_flag, c_printassigntree_flag, c_random_flag
-   integer(IK), intent(in), value :: c_min_freq, c_max_trials, c_max_frags
+   integer(IK), intent(in), value :: c_min_freq, c_max_trial, c_max_frag
 
    ! Requested number of ranked records
-   integer(IK), intent(in), value :: c_max_records
+   integer(IK), intent(in), value :: c_max_record
 
    ! Outputs
    real(RK),    dimension(*), intent(out) :: c_rmsd_list
@@ -433,24 +433,24 @@ subroutine molalignlib_conformsd(                                   &
    real(RK) :: rmsd, rotquat(4)
    real(RK), dimension(:,:), allocatable :: full_coords2r
    integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-   integer(IK) :: max_records
+   integer(IK) :: max_record
    integer(IK) :: i
 
    c_error_code = SUCCESS
    c_n_record = 0
 
    ! Validate the count parameters before touching any output array
-   if (c_min_freq < 1 .or. c_max_trials < 1 .or. c_max_frags < 1 .or. c_max_records < 1) then
+   if (c_min_freq < 1 .or. c_max_trial < 1 .or. c_max_frag < 1 .or. c_max_record < 1) then
       c_error_code = ERROR_INVALID_BOUND
       return
    end if
 
    ! Requested record count
-   max_records = c_max_records
+   max_record = c_max_record
 
    ! Initialise all requested transform slots to identity so that, even on
    ! an early error return, every slot the caller allocated is well-defined.
-   do i = 1, max_records
+   do i = 1, max_record
       call set_identity_transform(c_transform_list((i-1)*16+1:i*16))
    end do
 
@@ -463,7 +463,7 @@ subroutine molalignlib_conformsd(                                   &
    useatomlabel_flag   = c_useatomlabel_flag
    rebond_flag      = c_rebond_flag
    bond_tol         = c_bond_tol
-   usebondtype_flag    = c_usebondtype_flag .and. .not. c_rebond_flag
+   usebondlabel_flag    = c_usebondlabel_flag .and. .not. c_rebond_flag
    keepstereo_flag     = c_keepstereo_flag
    prune_flag          = c_prune_flag
    random_flag      = c_random_flag
@@ -483,7 +483,7 @@ subroutine molalignlib_conformsd(                                   &
    ! types and build their bond graphs (perceived from geometry with
    ! rebond_flag; dummy atoms keep their input bonds). Dummy atoms are never
    ! included. Returns ERROR_NO_COMPARED_ATOMS, then ERROR_NOT_ISOMERS, then,
-   ! with usebondtype_flag, ERROR_UNDEFINED_BOND_TYPE or
+   ! with usebondlabel_flag, ERROR_UNDEFINED_BOND_TYPE or
    ! ERROR_INVALID_BOND_TYPE, then ERROR_TOO_MANY_FRAGMENTS.
    ! From here on the comparison works on the included atoms only, in the
    ! compact numbering of mapping1 (see pair_setup::molpair_t);
@@ -491,21 +491,21 @@ subroutine molalignlib_conformsd(                                   &
    ! (padded) atoms, which is what the caller receives.
    ! With keepstereo_flag (and remap_flag) the pair also gets the stereo tags
    ! of both molecules.
-   call prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, c_max_frags, pair, c_error_code)
+   call prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, c_max_frag, pair, c_error_code)
    if (c_error_code /= SUCCESS) return
 
    if (remap_flag) then
 
       if (align_flag) then
 
-         call allocate_register(register, max_records)
+         call allocate_register(register, max_record)
          if (keepstereo_flag) then
             call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code, &
+                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trial, register, c_error_code, &
                   pair%stereo)
          else
             call optimize_mapping_conformer(pair%adjcs1, pair%adjcs2, pair%atomtypes, &
-                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trials, register, c_error_code)
+                  pair%wcoords1, pair%wcoords2, c_min_freq, c_max_trial, register, c_error_code)
          end if
          if (c_error_code /= SUCCESS) return
 

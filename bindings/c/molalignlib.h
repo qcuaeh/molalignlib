@@ -21,7 +21,7 @@ enum molalignlib_error_code {
     MOLALIGNLIB_ERROR_NOT_ISOMERS              = 1,
     /* Atom types differ in input order. */
     MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH       = 2,
-    /* More molecular fragments than max_frags. */
+    /* More molecular fragments than max_frag. */
     MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS       = 3,
     /* Bonds differ in input order. */
     MOLALIGNLIB_ERROR_BOND_MISMATCH            = 4,
@@ -53,7 +53,7 @@ enum molalignlib_error_code {
  * library as an integer code. Labels are compared literally: two bonds
  * match only when their labels are the same string ("3/2", "1.5" and "6/4"
  * are three different types). The one exception is keepstereo_flag with
- * usebondtype_flag, which reads three labels to find stereo elements:
+ * usebondlabel_flag, which reads three labels to find stereo elements:
  * "2" (double bond), "am" (amide C-N bond, read as a double bond) and "ax"
  * (single bond with hindered rotation, a chiral axis; no file format has a
  * type for it, so the input must use this label). A label has one of
@@ -66,13 +66,13 @@ enum molalignlib_error_code {
  * with a = 0..25 for a..z, b = 0..35 for 0..9, a..z, n, d = 0..9, and
  * s = 0..4 for the separators / : - . , (in this order), so valid codes
  * are 1..1445. Every entry of bond_data is a bond. The type is only used
- * with usebondtype_flag=true, and every compared bond must then have a
+ * with usebondlabel_flag=true, and every compared bond must then have a
  * valid code; without it the type is ignored and any value is accepted.
  *
  * Code 1446 is not the code of any label: it marks a bond of undefined
  * type, such as a bond perceived from geometry. It is the only code that
  * is not compared literally: an undefined type cannot be compared, so with
- * usebondtype_flag=true it gives MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE.
+ * usebondlabel_flag=true it gives MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE.
  */
 
 /**
@@ -135,18 +135,18 @@ enum molalignlib_error_code {
  *                      unused otherwise.
  * @param min_freq     Stop the random search once the best solution has
  *                      been found this many times (>=1)
- * @param max_trials    Maximum number of random orientations (>=1)
+ * @param max_trial    Maximum number of random orientations (>=1)
  *
- * @param max_records     Maximum number of ranked candidate solutions to
+ * @param max_record     Maximum number of ranked candidate solutions to
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
  *                       regardless of this value (see n_record).
  *
- * @param rmsd_list     [out] RMSD of each returned record, length max_records.
+ * @param rmsd_list     [out] RMSD of each returned record, length max_record.
  *                            Only the first *n_record entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_records*n_padding, where
+ *                            max_record*n_padding, where
  *                            n_padding = max(n_atom1, n_atom2). Record i (0-based)
  *                            occupies mapping_list[i*n_padding .. i*n_padding + n_padding - 1]
  *                            and is a permutation of 0..n_padding-1: entry j is
@@ -160,21 +160,21 @@ enum molalignlib_error_code {
  *                            dummy atoms, or of hydrogens with
  *                            heavy_flag=true. Padding atoms are dummy atoms
  *                            at placeholder coordinates.
- *                            Caller allocates >= max_records*n_padding.
+ *                            Caller allocates >= max_record*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
- *                            length max_records*16. Record i occupies
+ *                            length max_record*16. Record i occupies
  *                            transform_list[i*16 .. i*16 + 15]. Maps
  *                            the input molecule-2 coords to the molecule-1
  *                            frame: p_out = R*p_in + t. With mirror_flag=true,
  *                            R includes the reflection (det R = -1). With
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
- *                            Caller allocates >= max_records*16.
- * @param n_record   [out] Actual number of records written (<= max_records)
+ *                            Caller allocates >= max_record*16.
+ * @param n_record   [out] Actual number of records written (<= max_record)
  * @param error_code    [out] A value from enum molalignlib_error_code
  *                            (above): MOLALIGNLIB_SUCCESS,
  *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
- *                            max_trials or max_records less than 1),
+ *                            max_trial or max_record less than 1),
  *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS,
  *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
@@ -189,8 +189,8 @@ void molalignlib_atormsd(
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
-    bool prune_flag, double prune_tol, int min_freq, int max_trials,
-    int max_records,
+    bool prune_flag, double prune_tol, int min_freq, int max_trial,
+    int max_record,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_record, int *error_code);
 
@@ -219,7 +219,7 @@ void molalignlib_atormsd(
  * @param bond_data1    Flat bond array [a1,a2,type,...], 1-based, length n_bond1*3.
  *                      Every entry is a bond. type is a bond type code (see
  *                      "Bond types" above). It is only used when
- *                      usebondtype_flag=true, and then the labels are
+ *                      usebondlabel_flag=true, and then the labels are
  *                      compared literally (only keepstereo_flag reads a
  *                      meaning into "2", "am" and "ax"); otherwise any
  *                      value is accepted.
@@ -245,7 +245,7 @@ void molalignlib_atormsd(
  *                      when closer than the sum of their covalent radii plus
  *                      bond_tol. The command-line programs use 0.4 unless
  *                      -bondtol is given. Only used when rebond_flag=true.
- * @param usebondtype_flag Use bond types to guide atom matching: bonds of
+ * @param usebondlabel_flag Use bond types to guide atom matching: bonds of
  *                      different type are distinguished in the HNA
  *                      partition. Labels are compared literally, so both
  *                      molecules must give the same bond the same label;
@@ -269,7 +269,7 @@ void molalignlib_atormsd(
  *                      (handedness), the centers with four to six bonds
  *                      that are not tetrahedral, fitted to ideal shapes
  *                      (ligand arrangement, e.g. cis/trans or fac/mer), and,
- *                      with usebondtype_flag, the double bonds (types "2"
+ *                      with usebondlabel_flag, the double bonds (types "2"
  *                      and "am", E/Z), cumulenes and single bonds of type
  *                      "ax" (sense of the chiral axis). The configuration of
  *                      each element is read once from the coordinates;
@@ -300,24 +300,24 @@ void molalignlib_atormsd(
  *                      used instead of exhaustive enumeration. 100 is the
  *                      value validated on the CCD and BIRD benchmarks.
  *                      Must be >=1.
- * @param max_trials    Maximum number of random orientations (>=1)
- * @param max_frags     Maximum number of molecular fragments (connected
+ * @param max_trial    Maximum number of random orientations (>=1)
+ * @param max_frag     Maximum number of molecular fragments (connected
  *                      components of the bond graph of the compared atoms,
  *                      i.e. after heavy_flag exclusions) allowed in each
  *                      molecule (>=1; 1 is the usual choice). An atom
  *                      without bonds is a fragment of its own. Exceeding it
  *                      yields MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS.
  *
- * @param max_records     Maximum number of ranked candidate solutions to
+ * @param max_record     Maximum number of ranked candidate solutions to
  *                       return (>=1). Multiple records are only ever
  *                       produced when both align_flag and remap_flag are
  *                       true; otherwise exactly one record is written
  *                       regardless of this value (see n_record).
  *
- * @param rmsd_list     [out] RMSD of each returned record, length max_records.
+ * @param rmsd_list     [out] RMSD of each returned record, length max_record.
  *                            Only the first *n_record entries are valid.
  * @param mapping_list [out] Flattened, 0-based atom permutations, length
- *                            max_records*n_padding, where
+ *                            max_record*n_padding, where
  *                            n_padding = max(n_atom1, n_atom2). Record i (0-based)
  *                            occupies mapping_list[i*n_padding .. i*n_padding + n_padding - 1]
  *                            and is a permutation of 0..n_padding-1: entry j is
@@ -331,28 +331,28 @@ void molalignlib_atormsd(
  *                            dummy atoms, or of hydrogens with
  *                            heavy_flag=true. Padding atoms are dummy atoms
  *                            at placeholder coordinates.
- *                            Caller allocates >= max_records*n_padding.
+ *                            Caller allocates >= max_record*n_padding.
  * @param transform_list [out] Flattened row-major 4x4 homogeneous transforms,
- *                            length max_records*16. Record i occupies
+ *                            length max_record*16. Record i occupies
  *                            transform_list[i*16 .. i*16 + 15]. Maps
  *                            the input molecule-2 coords to the molecule-1
  *                            frame: p_out = R*p_in + t. With mirror_flag=true,
  *                            R includes the reflection (det R = -1). With
  *                            align_flag=false, R is the identity, or just the
  *                            reflection when mirror_flag=true, and t = 0.
- *                            Caller allocates >= max_records*16.
- * @param n_record   [out] Actual number of records written (<= max_records)
+ *                            Caller allocates >= max_record*16.
+ * @param n_record   [out] Actual number of records written (<= max_record)
  * @param error_code    [out] A value from enum molalignlib_error_code
  *                            (above): MOLALIGNLIB_SUCCESS,
  *                            MOLALIGNLIB_ERROR_INVALID_BOUND (min_freq,
- *                            max_trials, max_frags or max_records less
+ *                            max_trial, max_frag or max_record less
  *                            than 1),
  *                            MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER,
  *                            MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS,
  *                            MOLALIGNLIB_ERROR_NOT_ISOMERS,
  *                            MOLALIGNLIB_ERROR_INVALID_BOND_TYPE or
  *                            MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE (both only
- *                            when usebondtype_flag=true),
+ *                            when usebondlabel_flag=true),
  *                            MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS,
  *                            MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH or
  *                            MOLALIGNLIB_ERROR_BOND_MISMATCH (both only when
@@ -367,10 +367,10 @@ void molalignlib_conformsd(
     int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
-    bool usebondtype_flag, bool keepstereo_flag, bool prune_flag,
+    bool usebondlabel_flag, bool keepstereo_flag, bool prune_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
-    int min_freq, int max_trials, int max_frags,
-    int max_records,
+    int min_freq, int max_trial, int max_frag,
+    int max_record,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_record, int *error_code);
 

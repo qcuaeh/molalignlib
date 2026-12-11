@@ -131,8 +131,8 @@ atormsd file1 file2 [options]
 | -useatomlabel | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
 | -prune | TOL | Skip pairings between atoms with incompatible environments, with tolerance *TOL* Å (only with `-remap`; see [Pruning](#pruning-atormsd)) |
 | -minfreq | N | Stop once the best solution has been found *N* times (default: 10) |
-| -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
-| -maxrecords | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
+| -maxtrial | N | Stop after at most *N* random orientations (default: 10000) |
+| -maxrecord | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
 | -printmapping | | Print the atom permutation after each RMSD |
 | -coords | FORMAT | Write molecule 2, reordered (and aligned with `-align`) to match molecule 1, to stdout in *FORMAT* (`xyz`, `sdf` or `mol2`) instead of printing the results (see [Command-line Programs](#command-line-programs)) |
 | -heavy | | Ignore hydrogen atoms |
@@ -149,7 +149,7 @@ atormsd mol1.xyz mol2.xyz
 atormsd mol1.xyz mol2.xyz -align -remap -printmapping
 
 # Remap with pruning, keep the 3 best solutions
-atormsd mol1.xyz mol2.xyz -align -remap -prune 0.5 -maxrecords 3
+atormsd mol1.xyz mol2.xyz -align -remap -prune 0.5 -maxrecord 3
 
 # Write the aligned and reordered molecule 2 to a new file
 atormsd mol1.xyz mol2.xyz -align -remap -coords xyz > mol2_coords.xyz
@@ -172,13 +172,13 @@ XYZ files have no bond table, so use `-rebond` with them.
 | -useatomlabel | | Only match atoms with the same label (an element symbol optionally followed by digits, e.g. `C1`, `C2`) |
 | -rebond | | Derive connectivity from interatomic distances instead of the file's bond table: atoms are bonded when closer than the sum of their covalent radii plus a tolerance (see `-bondtol`) |
 | -bondtol | TOL | Bond-detection tolerance of `-rebond`, in Å (default: 0.4) |
-| -usebondtype | | Also match bond types from the files (see [Bond types](#bond-types)). No effect with `-rebond` |
-| -keepstereo | | Keep the configuration of stereo elements: the handedness of sp3 centers (e.g. never exchange two hydrogens of a CH₃ or CH₂ group in a way that inverts it), the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis/trans), and with `-usebondtype` the configuration of double bonds, cumulenes and hindered axes (only with `-remap`; see [Stereo keeping](#stereo-keeping-conformsd)) |
+| -usebondlabel | | Also match bond types from the files (see [Bond types](#bond-types)). No effect with `-rebond` |
+| -keepstereo | | Keep the configuration of stereo elements: the handedness of sp3 centers (e.g. never exchange two hydrogens of a CH₃ or CH₂ group in a way that inverts it), the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis/trans), and with `-usebondlabel` the configuration of double bonds, cumulenes and hindered axes (only with `-remap`; see [Stereo keeping](#stereo-keeping-conformsd)) |
 | -prune | | Branch-and-bound pruning of the assignment search: same results, possibly faster (see [Search strategy](#search-strategy)) |
 | -minfreq | N | Convergence threshold of the stochastic search (default: 100, the validated value; see [Search strategy](#search-strategy)) |
-| -maxtrials | N | Stop after at most *N* random orientations (default: 10000) |
-| -maxfrags | N | Maximum number of molecular fragments per molecule (default: 1; see [Molecular fragments](#molecular-fragments)) |
-| -maxrecords | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
+| -maxtrial | N | Stop after at most *N* random orientations (default: 10000) |
+| -maxfrag | N | Maximum number of molecular fragments per molecule (default: 1; see [Molecular fragments](#molecular-fragments)) |
+| -maxrecord | N | Record the *N* lowest RMSDs found (default: 1; only with `-align -remap`) |
 | -printmapping | | Print the atom permutation after each RMSD |
 | -printassigntree | | Print the assignment tree and its combination counts (only with `-remap`) |
 | -coords | FORMAT | Same as for [atormsd](#atormsd) |
@@ -199,7 +199,7 @@ conformsd conf1.xyz conf2.xyz -align -remap -rebond
 conformsd conf1.xyz conf2.xyz -align -remap -rebond -bondtol 0.3
 
 # Also distinguish bond types
-conformsd conf1.sdf conf2.mol2 -align -remap -usebondtype
+conformsd conf1.sdf conf2.mol2 -align -remap -usebondlabel
 
 # Heavy atoms only, printing the atom permutation
 conformsd conf1.sdf conf2.sdf -align -remap -heavy -printmapping
@@ -208,23 +208,23 @@ conformsd conf1.sdf conf2.sdf -align -remap -heavy -printmapping
 conformsd conf1.sdf conf2.sdf -align -remap -keepstereo -printmapping
 
 # Also keep the E/Z configuration of double bonds, read from the bond types
-conformsd conf1.sdf conf2.sdf -align -remap -keepstereo -usebondtype -printmapping
+conformsd conf1.sdf conf2.sdf -align -remap -keepstereo -usebondlabel -printmapping
 
 # Allow up to two fragments per molecule (e.g. a host-guest complex)
-conformsd complex1.sdf complex2.sdf -align -remap -maxfrags 2
+conformsd complex1.sdf complex2.sdf -align -remap -maxfrag 2
 ```
 
 #### Bond types
 
-A bond type is a short, case-insensitive label. With `-usebondtype`, two bonds match only when their labels are the same string, so `3/2`, `1.5` and `6/4` are three different types. A label is one of:
+A bond type is a short, case-insensitive label. With `-usebondlabel`, two bonds match only when their labels are the same string, so `3/2`, `1.5` and `6/4` are three different types. A label is one of:
 
 - a digit `1`–`9`;
 - a letter followed by a letter or a digit (e.g. `ar`, `am`);
 - a digit, one of the separators `/ : - . ,`, and a digit (e.g. `3/2`).
 
-The file readers translate each format's bond types into labels (see `source/file_reading.f90`). Bonds whose type is unknown (including Mol2 `du` dummy bonds), and all bonds derived with `-rebond`, are of undefined type and cannot be compared, so with `-usebondtype` they are an error.
+The file readers translate each format's bond types into labels (see `source/file_reading.f90`). Bonds whose type is unknown (including Mol2 `du` dummy bonds), and all bonds derived with `-rebond`, are of undefined type and cannot be compared, so with `-usebondlabel` they are an error.
 
-The library only compares labels, with one exception: `-keepstereo` with `-usebondtype` reads three labels to find the stereo elements that the bond graph alone cannot show (see [Stereo keeping](#stereo-keeping-conformsd)):
+The library only compares labels, with one exception: `-keepstereo` with `-usebondlabel` reads three labels to find the stereo elements that the bond graph alone cannot show (see [Stereo keeping](#stereo-keeping-conformsd)):
 
 - `2`, a double bond (also in chains of cumulated double bonds);
 - `am`, an amide C–N bond (Mol2), treated as a double bond;
@@ -251,10 +251,10 @@ ifx -nofor-main program.o -o program -L build/source -lmolalignlib
 
 - **Atom data:** a flat `int` array of length `n_atom*2`, `[elnum_0, label_0, elnum_1, label_1, ...]`. `elnum` is the atomic number (1–104; 104 is the Lennard-Jones pseudo-element `LJ`), or 0 for a dummy atom, which is kept but never compared (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)). `label` is a user-defined integer (`0` for unlabelled), used with `useatomlabel_flag`.
 - **Coordinates:** a flat `double` array of length `n_atom*3`, row-major: `[x_0, y_0, z_0, x_1, ...]`.
-- **Records:** with `max_records > 1`, up to that many ranked solutions are returned (best first); `n_record` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_records` records.
-- **`rmsd_list`:** `max_records` RMSD values (Å).
-- **`mapping_list`:** `max_records*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes differ when the molecules have different numbers of dummy atoms, or of hydrogens with `heavy_flag` (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)).
-- **`transform_list`:** `max_records*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
+- **Records:** with `max_record > 1`, up to that many ranked solutions are returned (best first); `n_record` reports how many were found. Several records are only produced when both `align_flag` and `remap_flag` are true. The caller allocates all output arrays for `max_record` records.
+- **`rmsd_list`:** `max_record` RMSD values (Å).
+- **`mapping_list`:** `max_record*n_padding` **0-based** indices, with `n_padding = max(n_atom1, n_atom2)`. In each record, entry `j` is the atom of molecule 2 placed on line `j` of molecule 1. The two sizes differ when the molecules have different numbers of dummy atoms, or of hydrogens with `heavy_flag` (see [Hydrogens, dummy atoms and padding atoms](#hydrogens-dummy-atoms-and-padding-atoms)).
+- **`transform_list`:** `max_record*16` values, one row-major 4 × 4 homogeneous matrix per record, mapping the input coordinates of molecule 2 onto molecule 1 (`p_out = R*p_in + t`). With `mirror_flag`, *R* includes the reflection.
 
 ### molalignlib_atormsd
 
@@ -265,13 +265,13 @@ void molalignlib_atormsd(
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag,
     bool printstats_flag, bool random_flag,
-    bool prune_flag, double prune_tol, int min_freq, int max_trials,
-    int max_records,
+    bool prune_flag, double prune_tol, int min_freq, int max_trial,
+    int max_record,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` (Å) is required when `prune_flag` is true and ignored otherwise; `min_freq`, `max_trials` and `max_records` must be at least 1 (the program defaults are 10, 10000 and 1).
+The flags have the same meaning as the [atormsd](#atormsd) options. `prune_tol` (Å) is required when `prune_flag` is true and ignored otherwise; `min_freq`, `max_trial` and `max_record` must be at least 1 (the program defaults are 10, 10000 and 1).
 
 ```c
 #include <stdio.h>
@@ -302,8 +302,8 @@ int main(void)
         /*heavy=*/false, /*mass=*/false,
         /*mirror=*/false, /*label=*/false,
         /*stats=*/false, /*random=*/false,
-        /*prune_flag=*/false, /*prune_tol=*/0.0, /*min_freq=*/10, /*max_trials=*/10000,
-        /*max_records=*/5,
+        /*prune_flag=*/false, /*prune_tol=*/0.0, /*min_freq=*/10, /*max_trial=*/10000,
+        /*max_record=*/5,
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
@@ -324,15 +324,15 @@ void molalignlib_conformsd(
     int n_bond2, const int *bond_data2,
     bool align_flag, bool remap_flag, bool heavy_flag, bool massweight_flag,
     bool mirror_flag, bool useatomlabel_flag, bool rebond_flag, double bond_tol,
-    bool usebondtype_flag, bool keepstereo_flag, bool prune_flag,
+    bool usebondlabel_flag, bool keepstereo_flag, bool prune_flag,
     bool printstats_flag, bool printassigntree_flag, bool random_flag,
-    int min_freq, int max_trials, int max_frags,
-    int max_records,
+    int min_freq, int max_trial, int max_frag,
+    int max_record,
     double *rmsd_list, int *mapping_list,
     double *transform_list, int *n_record, int *error_code);
 ```
 
-The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalignlib.h`; code 1446 marks a bond of undefined type) and is only used with `usebondtype_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass 0.4 for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trials`, `max_frags` and `max_records` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `prune_flag` is unrelated to the `prune_flag` of `molalignlib_atormsd`, which takes a tolerance.
+The flags have the same meaning as the [conformsd](#conformsd) options. Bonds are passed as a flat `int` array of length `n_bond*3`, `[atom1_0, atom2_0, type_0, ...]`, with **1-based** atom indices. The type is the integer code of a bond type label (see `molalignlib.h`; code 1446 marks a bond of undefined type) and is only used with `usebondlabel_flag`; otherwise any value is accepted. With `rebond_flag`, the bond arrays may be empty (`n_bond = 0`, `bond_data = NULL`) and `bond_tol` (Å) is used; pass 0.4 for the default of the programs. Otherwise `bond_tol` is ignored. `min_freq`, `max_trial`, `max_frag` and `max_record` must be at least 1 (the program defaults, 100, 10000, 1 and 1, are the usual choice). `prune_flag` is unrelated to the `prune_flag` of `molalignlib_atormsd`, which takes a tolerance.
 
 ```c
 #include <stdio.h>
@@ -364,10 +364,10 @@ int main(void)
         /*heavy=*/false, /*mass=*/false,
         /*mirror=*/false, /*label=*/false,
         /*rebond_flag=*/false, /*bond_tol=*/0.0,
-        /*usebondtype_flag=*/false, /*keepstereo_flag=*/false, /*prune_flag=*/false,
+        /*usebondlabel_flag=*/false, /*keepstereo_flag=*/false, /*prune_flag=*/false,
         /*stats=*/false, /*printassigntree_flag=*/false, /*random=*/false,
-        /*min_freq=*/100, /*max_trials=*/10000, /*max_frags=*/1,
-        /*max_records=*/1,
+        /*min_freq=*/100, /*max_trial=*/10000, /*max_frag=*/1,
+        /*max_record=*/1,
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 
@@ -379,9 +379,9 @@ int main(void)
 
 ### Demo programs
 
-`examples/atormsd_demo.c` is a minimal program built on `molalignlib_atormsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. Dummy atoms (`X` or `Du`) are passed with atomic number 0. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrials`, `-maxrecords`, `-printstats`, `-random`).
+`examples/atormsd_demo.c` is a minimal program built on `molalignlib_atormsd`. It reads two XYZ files, packs their atoms and coordinates into the flat input arrays, sizes the output buffers, and prints each record's RMSD and 1-based atom permutation. Dummy atoms (`X` or `Du`) are passed with atomic number 0. With `-coords`, it instead applies each returned transform and permutation and writes the moved cluster 2 as XYZ. Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-useatomlabel`, `-prune`, `-minfreq`, `-maxtrial`, `-maxrecord`, `-printstats`, `-random`).
 
-`examples/conformsd_demo.c` does the same with `molalignlib_conformsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondtype`, `-keepstereo`, `-prune`, `-minfreq`, `-maxtrials`, `-maxfrags`, `-maxrecords`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
+`examples/conformsd_demo.c` does the same with `molalignlib_conformsd`. It reads the first record of two MOL/SDF V2000 files, so it also shows how to pack the bond table into `bond_data`, with the V2000 bond types converted to bond type codes (`1`, `2`, `3` and `ar` for aromatic; the query types 5–8 become the undefined type). Its options set the arguments of the same names (`-align`, `-remap`, `-heavy`, `-massweight`, `-mirror`, `-rebond`, `-bondtol`, `-usebondlabel`, `-keepstereo`, `-prune`, `-minfreq`, `-maxtrial`, `-maxfrag`, `-maxrecord`, `-printstats`, `-printassigntree`, `-random`, plus `-coords`); SDF atoms carry no labels, so it has no `-useatomlabel`.
 
 
 Python Bindings
@@ -470,7 +470,7 @@ bond_type_label(978)    # '3/2'
 bond_type_code("")      # 1446, the undefined type
 ```
 
-Bonds read from files get their labels from the bond orders reported by chemfiles: `1`–`5` for single to quintuple bonds (stereo up/down single bonds included), `ar` for aromatic, `am` for amide and `dv` for dative bonds. Bonds whose order chemfiles reports as unknown are of undefined type and cannot be used with `use_bond_type=True`. chemfiles has no order for hindered single bonds, so to have `keep_stereo=True` keep a chiral axis (see [Stereo keeping](#stereo-keeping-conformsd)), set the type of that bond to `bond_type_code("ax")` in `bond_data`.
+Bonds read from files get their labels from the bond orders reported by chemfiles: `1`–`5` for single to quintuple bonds (stereo up/down single bonds included), `ar` for aromatic, `am` for amide and `dv` for dative bonds. Bonds whose order chemfiles reports as unknown are of undefined type and cannot be used with `use_bond_label=True`. chemfiles has no order for hindered single bonds, so to have `keep_stereo=True` keep a chiral axis (see [Stereo keeping](#stereo-keeping-conformsd)), set the type of that bond to `bond_type_code("ax")` in `bond_data`.
 
 #### Properties
 
@@ -523,8 +523,8 @@ print(result.rmsd)
 | **prune** | `bool` | `False` | Skip pairings between atoms with incompatible environments (see [Pruning](#pruning-atormsd)) |
 | **prune_tol** | `float` | `None` | Pruning tolerance (Å); required when `prune=True` |
 | **min_freq** | `int` | `10` | Stop once the best solution has been found this many times |
-| **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
-| **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
+| **max_trial** | `int` | `10000` | Stop after at most this many random orientations |
+| **max_record** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
 
 ### Molecule.conformsd
 
@@ -555,18 +555,18 @@ result = mol0.conformsd(mol1, align=True, remap=True, rebond=True)
 | **use_atom_label** | `bool` | `False` | Only match atoms with the same label |
 | **rebond** | `bool` | `False` | Infer connectivity from geometry: atoms are bonded when closer than the sum of their covalent radii plus `bond_tol` |
 | **bond_tol** | `float` | `None` | Bond-detection tolerance (Å); `None` means `BOND_TOL_DEFAULT` (0.4, the default of `-bondtol`). Ignored without `rebond=True` |
-| **use_bond_type** | `bool` | `False` | Also match bond types (see [Bond types](#bond-types-1)). No effect with `rebond=True` |
+| **use_bond_label** | `bool` | `False` | Also match bond types (see [Bond types](#bond-types-1)). No effect with `rebond=True` |
 | **print_stats** | `bool` | `False` | Print search statistics |
 | **print_assignment_tree** | `bool` | `False` | Print the assignment tree and its combination counts |
 | **random** | `bool` | `False` | Seed the random-number generator from the system clock |
 | **min_freq** | `int` | `100` | Convergence threshold of the stochastic search; 100 is the validated value (see [Search strategy](#search-strategy)) |
-| **max_trials** | `int` | `10000` | Stop after at most this many random orientations |
-| **max_frags** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
-| **max_records** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
-| **keep_stereo** | `bool` | `False` | Keep the configuration of stereo elements: sp3 and other centers, and with `use_bond_type=True` double bonds, cumulenes and hindered axes (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
+| **max_trial** | `int` | `10000` | Stop after at most this many random orientations |
+| **max_frag** | `int` | `1` | Maximum number of molecular fragments per molecule (see [Molecular fragments](#molecular-fragments)) |
+| **max_record** | `int` | `None` | Return up to this many ranked solutions as a list (see [RMSDResult](#rmsdresult)) |
+| **keep_stereo** | `bool` | `False` | Keep the configuration of stereo elements: sp3 and other centers, and with `use_bond_label=True` double bonds, cumulenes and hindered axes (only with `remap=True`; see [Stereo keeping](#stereo-keeping-conformsd)) |
 | **prune** | `bool` | `False` | Branch-and-bound pruning of the assignment search: same results, possibly faster. Unlike `prune` of `atormsd`, it has no tolerance |
 
-In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), and any error reported by the library (e.g. molecules that are not isomers, a molecule with no atoms to compare, or more fragments than `max_frags`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
+In both methods, integer parameters below 1, `prune=True` without `prune_tol` (`atormsd`), and any error reported by the library (e.g. molecules that are not isomers, a molecule with no atoms to compare, or more fragments than `max_frag`) raise `ValueError`; passing anything other than a `Molecule` raises `TypeError`.
 
 ### RMSDResult
 
@@ -585,10 +585,10 @@ result = mol0.conformsd(mol1, align=True, remap=True)
 result.apply_to(mol1).write("aligned.sdf")
 ```
 
-When `max_records` is given (even as 1), a list of up to that many `RMSDResult` objects is returned instead, best first. It only has more than one element with `align=True, remap=True`, and it may be shorter than requested:
+When `max_record` is given (even as 1), a list of up to that many `RMSDResult` objects is returned instead, best first. It only has more than one element with `align=True, remap=True`, and it may be shorter than requested:
 
 ```python
-results = mol0.atormsd(mol1, align=True, remap=True, max_records=5)
+results = mol0.atormsd(mol1, align=True, remap=True, max_record=5)
 for i, result in enumerate(results):
     print(f"Solution {i}: RMSD = {result.rmsd:.4f} Å")
 ```
@@ -615,7 +615,7 @@ The optimal superposition for a given assignment is computed with Kearsley's qua
 
 When both alignment and remapping are requested, each assignment implies a different optimal orientation, so the tree decomposition cannot be applied directly. conformsd chooses between two strategies from the shape of the assignment tree:
 
-- **Stochastic search**, when the total number of complete assignments exceeds `-minfreq` (`min_freq`) times the sum of partial combinations (highly branched trees). Random orientations are sampled, the assignment is solved for each, and the search stops once the best solution has been found `-minfreq` times, or after `-maxtrials` (`max_trials`) orientations.
+- **Stochastic search**, when the total number of complete assignments exceeds `-minfreq` (`min_freq`) times the sum of partial combinations (highly branched trees). Random orientations are sampled, the assignment is solved for each, and the search stops once the best solution has been found `-minfreq` times, or after `-maxtrial` (`max_trial`) orientations.
 - **Exhaustive enumeration**, otherwise (few, long branches). Every complete assignment is enumerated once and superposed.
 
 In the stochastic search, the assignment of each orientation is solved over the whole tree; with `-prune` (`prune_flag`, `prune=True`) branch and bound skips the subtrees that cannot beat the best assignment found so far, which gives the same assignments and can be faster on large trees. It is off by default.
@@ -630,7 +630,7 @@ With `-keepstereo` (`keepstereo_flag`, `keep_stereo=True`), the configuration of
 
 - **Tetrahedral centers**, with four bonds (with `-heavy`, an excluded hydrogen counts as one of them). The handedness is the sign of the volume spanned by the bond directions, taken in the order of the bond list. A mapping keeps a center when that sign, times the parity of the permutation of its neighbours, is the same in both molecules. Centers close to planar are not constrained, and neither are centers with three bonds (e.g. amine nitrogens, which invert easily).
 - **Other centers** with four to six bonds, e.g. metal centers: those with five or six bonds, and those with four that are too flat to be tetrahedral. Their bond directions are fitted to an ideal square planar, seesaw, trigonal bipyramidal, square pyramidal, octahedral or trigonal prismatic shape. A mapping keeps such a center when some rotation of that shape relates the positions of its ligands in both molecules, so cis and trans, fac and mer, or Δ and Λ arrangements are kept. A center is only constrained when one arrangement fits clearly better than every other, so distorted or fluxional centers, such as most five-coordinate ones, which lie between the two five-coordinate shapes, are not. Neither are centers with a neighbour that is not compared (a dummy atom, or a hydrogen with `-heavy`).
-- **Double bonds, cumulenes and hindered axes**, only with `-usebondtype`, since only the [bond types](#bond-types) tell which bonds these are. The ends of a double bond (bond type `2` or `am`), of a chain of cumulated double bonds, or of a single bond labelled `ax` must each have one or two other neighbours. A mapping keeps the unit when it keeps the cis/trans (E/Z) relation of those neighbours across a double bond or a cumulene with an odd number of double bonds. Across an allene or another cumulene with an even number of double bonds, or across an `ax` bond, it keeps the sense of the chiral axis instead. Units whose ends are clearly bent or twisted are not constrained. An atom is the end of one unit at most: the `ax` unit when it has an `ax` bond (e.g. the ring atom of a biaryl, even with a Kekulé double bond in its ring), and otherwise none when it would end two units. Bonds perceived with `-rebond` have no type, so with XYZ input only the centers are kept.
+- **Double bonds, cumulenes and hindered axes**, only with `-usebondlabel`, since only the [bond types](#bond-types) tell which bonds these are. The ends of a double bond (bond type `2` or `am`), of a chain of cumulated double bonds, or of a single bond labelled `ax` must each have one or two other neighbours. A mapping keeps the unit when it keeps the cis/trans (E/Z) relation of those neighbours across a double bond or a cumulene with an odd number of double bonds. Across an allene or another cumulene with an even number of double bonds, or across an `ax` bond, it keeps the sense of the chiral axis instead. Units whose ends are clearly bent or twisted are not constrained. An atom is the end of one unit at most: the `ax` unit when it has an `ax` bond (e.g. the ring atom of a biaryl, even with a Kekulé double bond in its ring), and otherwise none when it would end two units. Bonds perceived with `-rebond` have no type, so with XYZ input only the centers are kept.
 
 An element can only be checked once the images of all its atoms are known, so the assignment tree is built differently with this option: parts that hold atoms of the same element (e.g. the two hydrogens and the two methyl carbons bonded to the CH₂ of propane) are placed in one branch instead of in independent ones. Each element is then checked along a single path of the tree, and the remaining independent branches are still optimized separately; only the parts placed in one branch are combined as a product. The tree, its combination counts and hence the [search strategy](#search-strategy) can therefore differ from those without the option. The atoms paired after the search (dummy atoms, and hydrogens with `-heavy`) are then kept by a search over the symmetries of the first molecule. With `-align`, records are ranked by the number of elements whose configuration changed, then by RMSD, so the RMSD can be higher than without the option. The number is not zero when the two structures differ in configuration, e.g. for two enantiomers. Without `-align`, the mapping of every result is refined by the same symmetry search in the input frame, with or without `-keepstereo`. The option can be combined with branch-and-bound pruning (`-prune`).
 

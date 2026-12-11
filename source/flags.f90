@@ -20,7 +20,7 @@ implicit none
 
 ! Global run options, set by the programs and C bindings
 logical(LK) :: rebond_flag
-logical(LK) :: usebondtype_flag
+logical(LK) :: usebondlabel_flag
 logical(LK) :: random_flag
 logical(LK) :: mirror_flag
 logical(LK) :: useatomlabel_flag
@@ -35,7 +35,7 @@ logical(LK) :: printassigntree_flag
 logical(LK) :: prune_flag = .FALSE.
 ! Keep the configuration of stereo elements in the atom mappings
 ! (-keepstereo; see stereo_tags, refinement::nest_t and assignment_tree):
-! tetrahedral and polyhedral centers, and with usebondtype_flag double
+! tetrahedral and polyhedral centers, and with usebondlabel_flag double
 ! bonds (E/Z), cumulenes and hindered axes
 logical(LK) :: keepstereo_flag = .FALSE.
 

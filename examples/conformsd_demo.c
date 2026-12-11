@@ -91,7 +91,7 @@ static int atomic_number(const char *symbol)
 
 /* Code of a V2000 bond type: 1-3 single to triple, 4 aromatic; the query
  * types (5-8) have no fixed meaning, so they are of undefined type, which
- * is only an error with -usebondtype. */
+ * is only an error with -usebondlabel. */
 static int bond_type_code(int v2000_type)
 {
     switch (v2000_type) {
@@ -196,16 +196,16 @@ static void write_xyz(int n_padding, int n_atom, const int *atom_data, const dou
 static const char *error_message(int error_code)
 {
     switch (error_code) {
-    case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrials, -maxfrags and -maxrecords must be at least 1";
+    case MOLALIGNLIB_ERROR_INVALID_BOUND:          return "-minfreq, -maxtrial, -maxfrag and -maxrecord must be at least 1";
     case MOLALIGNLIB_ERROR_INVALID_ATOMIC_NUMBER:  return "Atomic number out of range";
     case MOLALIGNLIB_ERROR_NO_COMPARED_ATOMS:      return "A molecule has no atoms to compare (only dummy atoms, or hydrogens with -heavy)";
     case MOLALIGNLIB_ERROR_NOT_ISOMERS:            return "The molecules have different atoms";
     case MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH:     return "The atoms are not in the same order (use -remap)";
     case MOLALIGNLIB_ERROR_BOND_MISMATCH:          return "The bonds are not in the same order (use -remap)";
     case MOLALIGNLIB_ERROR_NOT_CONFORMERS:         return "The molecules have different bond graphs";
-    case MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS:     return "Too many molecular fragments (see -maxfrags)";
+    case MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS:     return "Too many molecular fragments (see -maxfrag)";
     case MOLALIGNLIB_ERROR_INVALID_BOND_TYPE:      return "Invalid bond type";
-    case MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE:    return "Bonds of undefined type cannot be compared (see -usebondtype)";
+    case MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE:    return "Bonds of undefined type cannot be compared (see -usebondlabel)";
     default:                                    return "Unexpected error";
     }
 }
@@ -214,11 +214,11 @@ int main(int argc, char **argv)
 {
     /* molalignlib_conformsd arguments, with the defaults of the conformsd program */
     bool align = false, remap = false, heavy = false, massweight = false;
-    bool mirror = false, rebond = false, usebondtype = false;
+    bool mirror = false, rebond = false, usebondlabel = false;
     bool keepstereo = false, prune = false;
     bool printstats = false, printassigntree = false, random = false;
     double bond_tol = BOND_TOL_DEFAULT;
-    int min_freq = 100, max_trials = 10000, max_frags = 1, max_records = 1;
+    int min_freq = 100, max_trial = 10000, max_frag = 1, max_record = 1;
     bool coords_out = false;
     const char *paths[2];
     int n_path = 0;
@@ -233,7 +233,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-massweight"))      massweight = true;
         else if (!strcmp(a, "-mirror"))          mirror = true;
         else if (!strcmp(a, "-rebond"))          rebond = true;
-        else if (!strcmp(a, "-usebondtype"))     usebondtype = true;
+        else if (!strcmp(a, "-usebondlabel"))     usebondlabel = true;
         else if (!strcmp(a, "-keepstereo"))      keepstereo = true;
         else if (!strcmp(a, "-prune"))           prune = true;
         else if (!strcmp(a, "-printstats"))      printstats = true;
@@ -242,14 +242,14 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "-coords"))          coords_out = true;
         else if (!strcmp(a, "-bondtol") && has_value)   bond_tol = atof(argv[++i]);
         else if (!strcmp(a, "-minfreq") && has_value)   min_freq = atoi(argv[++i]);
-        else if (!strcmp(a, "-maxtrials") && has_value) max_trials = atoi(argv[++i]);
-        else if (!strcmp(a, "-maxfrags") && has_value)  max_frags = atoi(argv[++i]);
-        else if (!strcmp(a, "-maxrecords") && has_value)   max_records = atoi(argv[++i]);
+        else if (!strcmp(a, "-maxtrial") && has_value) max_trial = atoi(argv[++i]);
+        else if (!strcmp(a, "-maxfrag") && has_value)  max_frag = atoi(argv[++i]);
+        else if (!strcmp(a, "-maxrecord") && has_value)   max_record = atoi(argv[++i]);
         else if (a[0] != '-' && n_path < 2)            paths[n_path++] = a;
         else { fprintf(stderr, "Invalid argument: %s\n", a); return 1; }
     }
     if (n_path != 2) { fprintf(stderr, "Two MOL/SDF files are required\n"); return 1; }
-    if (max_records < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGNLIB_ERROR_INVALID_BOUND)); return 1; }
+    if (max_record < 1) { fprintf(stderr, "%s\n", error_message(MOLALIGNLIB_ERROR_INVALID_BOUND)); return 1; }
 
     int n_atom1, n_atom2, n_bond1, n_bond2;
     int *atom_data1, *atom_data2, *bond_data1, *bond_data2;
@@ -257,14 +257,14 @@ int main(int argc, char **argv)
     if (read_sdf(paths[0], &n_atom1, &atom_data1, &coords1, &n_bond1, &bond_data1)) return 1;
     if (read_sdf(paths[1], &n_atom2, &atom_data2, &coords2, &n_bond2, &bond_data2)) return 1;
 
-    /* Output buffers for up to max_records records. Each permutation has
+    /* Output buffers for up to max_record records. Each permutation has
      * n_padding = max(n_atom1, n_atom2) entries: the molecules may have
      * different numbers of dummy atoms, or of hydrogens with -heavy, and the
      * smaller one is then padded with padding atoms. */
     int n_padding = n_atom1 > n_atom2 ? n_atom1 : n_atom2;
-    double *rmsd_list      = malloc((size_t)max_records * sizeof(double));
-    int    *mapping_list   = malloc((size_t)max_records * n_padding * sizeof(int));
-    double *transform_list = malloc((size_t)max_records * 16 * sizeof(double));
+    double *rmsd_list      = malloc((size_t)max_record * sizeof(double));
+    int    *mapping_list   = malloc((size_t)max_record * n_padding * sizeof(int));
+    double *transform_list = malloc((size_t)max_record * 16 * sizeof(double));
     int n_record, error_code;
     if (!rmsd_list || !mapping_list || !transform_list) { fprintf(stderr, "Out of memory\n"); return 1; }
 
@@ -275,10 +275,10 @@ int main(int argc, char **argv)
         n_atom2, atom_data2, coords2, n_bond2, bond_data2,
         align, remap, heavy, massweight,
         mirror, /*useatomlabel_flag=*/false, rebond, bond_tol,
-        usebondtype, keepstereo, prune,
+        usebondlabel, keepstereo, prune,
         printstats, printassigntree, random,
-        min_freq, max_trials, max_frags,
-        max_records,
+        min_freq, max_trial, max_frag,
+        max_record,
         rmsd_list, mapping_list,
         transform_list, &n_record, &error_code);
 

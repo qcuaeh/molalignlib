@@ -41,7 +41,7 @@ implicit none
 contains
 
 subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
-      coords1, coords2, min_freq, max_trials, register, error_code, stereo)
+      coords1, coords2, min_freq, max_trial, register, error_code, stereo)
 ! Symmetry-corrected alignment of two conformers (Figure S1 of the paper).
 ! The assignment tree is built once and the strategy is chosen from its
 ! shape: when the total number of assignments exceeds min_freq times the
@@ -52,11 +52,11 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
 ! assignment at that orientation is found and the pair is iterated
 ! (superposition, reassignment) until the assignment no longer changes.
 ! Each local minimum is recorded, and the search stops when the best one
-! has been found min_freq times or after max_trials trials (the same
+! has been found min_freq times or after max_trial trials (the same
 ! stopping rules as alignment_atoms::optimize_mapping_atoms).
 !
 ! In both strategies register holds up to size(register%records) distinct
-! ranked assignments (the -maxrecords option): the distinct local minima of the
+! ranked assignments (the -maxrecord option): the distinct local minima of the
 ! stochastic search, or the best complete assignments of the exhaustive one.
 !
 ! The assignment at each orientation of the stochastic search is found by
@@ -74,7 +74,7 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
    type(adjc_t), dimension(:), intent(in) :: adjcs1, adjcs2
    type(partition_t), intent(in) :: atomtypes
    real(RK), dimension(:,:), intent(in) :: coords1, coords2
-   integer(IK), intent(in) :: min_freq, max_trials
+   integer(IK), intent(in) :: min_freq, max_trial
    type(register_t), target, intent(inout) :: register
    integer(IK), intent(out) :: error_code
    type(stereo_t), intent(in), optional :: stereo
@@ -173,8 +173,8 @@ subroutine optimize_mapping_conformer( adjcs1, adjcs2, atomtypes, &
          call count_trial( register, steps)
          call insert_record_mapping( register, mapping1, total_rotation, n_inverted, mapdist)
 
-         ! Stop after max_trials trials
-         if (register%n_trial >= max_trials) exit
+         ! Stop after max_trial trials
+         if (register%n_trial >= max_trial) exit
 
       end do
 
@@ -258,12 +258,12 @@ subroutine build_tree( adjcs1, adjcs2, atomtypes, cache_arrays, error_code, ster
 end subroutine
 
 subroutine print_stereo_checks( checks, n_nested)
-! Print how many tagged centers (and, with usebondtype_flag, E/Z units) the
+! Print how many tagged centers (and, with usebondlabel_flag, E/Z units) the
 ! searches check and how many parts the tree builder nested
    type(stereo_checks_t), intent(in) :: checks
    integer(IK), intent(in) :: n_nested
 
-   if (usebondtype_flag) then
+   if (usebondlabel_flag) then
       write (output_unit, '(A,I0,A,I0,A,I0,A)') 'Stereo centers: ', checks%n_center, ', E/Z units: ', &
             checks%n_unit, ' (nested parts: ', n_nested, ')'
    else

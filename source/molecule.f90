@@ -379,14 +379,14 @@ function dummy_bonds(atoms, bonds) result(dbonds)
 end function
 
 subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
-! Check the bond types before adjacency_from_bonds. With usebondtype_flag
+! Check the bond types before adjacency_from_bonds. With usebondlabel_flag
 ! the type of every bond between atoms of atomset must be a valid bond
 ! type (see is_valid_bondtype): error_code is
 ! ERROR_UNDEFINED_BOND_TYPE for a bond of undefined type
 ! (UNDEFINED_BOND_TYPE), which cannot be compared, and
 ! ERROR_INVALID_BOND_TYPE for any other invalid code.
 ! Bonds with an end outside the set are never used, so their types are not
-! checked. Without usebondtype_flag bond types are not used, so they are not
+! checked. Without usebondlabel_flag bond types are not used, so they are not
 ! validated: any value is accepted (see adjacency_from_bonds). bonds use full atom indices
 ! (1..n_atom).
    integer(IK), dimension(:), intent(in) :: atomset
@@ -398,7 +398,7 @@ subroutine check_bondtypes(atomset, n_atom, bonds, error_code)
    integer(IK) :: i, bondtype
 
    error_code = SUCCESS
-   if (.not. usebondtype_flag) return
+   if (.not. usebondlabel_flag) return
 
    allocate (in_set(n_atom))
    in_set = .FALSE.
@@ -424,14 +424,14 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
 ! (1..n_atom); bonds with an end outside the set are dropped. bonds are not
 ! modified. Every entry of bonds is a bond: NO_BOND only marks the unbonded
 ! pairs of the adjacency matrix.
-! Without usebondtype_flag only connectivity counts: every bond becomes
+! Without usebondlabel_flag only connectivity counts: every bond becomes
 ! UNDEFINED_BOND_TYPE, whatever its type code (0 included). With it each
 ! neighbor carries the type of its bond exactly as stored in bonds, which
 ! check_bondtypes must have found valid. Bond types are compared literally,
 ! for equality of their codes (see bond_types; only the stereo tags read
 ! some of them). A bond
 ! of undefined type (UNDEFINED_BOND_TYPE) within the set
-! cannot be compared, so with usebondtype_flag error_code is then
+! cannot be compared, so with usebondlabel_flag error_code is then
 ! ERROR_UNDEFINED_BOND_TYPE and adjcs is left unallocated.
    integer(IK), dimension(:), intent(in) :: atomset
    integer(IK), intent(in) :: n_atom
@@ -463,7 +463,7 @@ subroutine adjacency_from_bonds(atomset, n_atom, bonds, adjcs, error_code)
       atomidx1 = newidx(bonds(i)%atomidx1)
       atomidx2 = newidx(bonds(i)%atomidx2)
       if (atomidx1 == 0 .or. atomidx2 == 0) cycle
-      if (usebondtype_flag) then
+      if (usebondlabel_flag) then
          if (bondtype == UNDEFINED_BOND_TYPE) then
             error_code = ERROR_UNDEFINED_BOND_TYPE
             return

@@ -166,7 +166,7 @@ for heavy_only in (False, True):
 # %% [markdown]
 # ## 8. Several ranked solutions for atom clusters
 #
-# With `align=True, remap=True`, `max_records=N` returns a list of up to *N* distinct solutions, best first. Pruning (`prune=True`) skips pairings between atoms with incompatible environments; it needs a tolerance `prune_tol` (Å).
+# With `align=True, remap=True`, `max_record=N` returns a list of up to *N* distinct solutions, best first. Pruning (`prune=True`) skips pairings between atoms with incompatible environments; it needs a tolerance `prune_tol` (Å).
 
 # %%
 # Example 8 - Retrieve multiple mappings, comparing as unstructured clusters
@@ -175,7 +175,7 @@ mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
 # Ask for the top 5 lowest RMSD mappings
-results = mol0.atormsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_records=5)
+results = mol0.atormsd(mol1, remap=True, align=True, prune=True, prune_tol=0.1, max_record=5)
 
 for i, result in enumerate(results, start=1):
     print(f'Mapping {i} RMSD = {result.rmsd:.4f}')
@@ -288,7 +288,7 @@ print('Symbols of matched ethoxide:', matched.symbols)
 # %% [markdown]
 # ## 12. Bond types
 #
-# Bond types are short labels (`'1'`, `'ar'`, `'3/2'`, ...) stored as integer codes in the third column of `bond_data`. They are compared literally, and only with `use_bond_type=True`; otherwise only connectivity matters. The one exception is `keep_stereo=True` with `use_bond_type=True`, which reads `'2'` and `'am'` as double bonds and `'ax'` as a single bond with hindered rotation, to keep their configuration (example 17b). Bonds read from files are labelled from their bond orders (`'1'`–`'5'`, `'ar'`, `'am'`, `'dv'`).
+# Bond types are short labels (`'1'`, `'ar'`, `'3/2'`, ...) stored as integer codes in the third column of `bond_data`. They are compared literally, and only with `use_bond_label=True`; otherwise only connectivity matters. The one exception is `keep_stereo=True` with `use_bond_label=True`, which reads `'2'` and `'am'` as double bonds and `'ax'` as a single bond with hindered rotation, to keep their configuration (example 17b). Bonds read from files are labelled from their bond orders (`'1'`–`'5'`, `'ar'`, `'am'`, `'dv'`).
 
 # %%
 # Example 12 - Bond type labels and codes
@@ -301,7 +301,7 @@ for label in ('1', '2', 'ar', '3/2', ''):
     print(f'{label!r:6} -> {code:5} -> {bond_type_label(code)!r}')
 
 print('Bond types in', mol0.name, ':', sorted({bond_type_label(t) for t in mol0.bond_data[:, 2]}))
-result = mol0.conformsd(mol1, align=True, remap=True, use_bond_type=True)
+result = mol0.conformsd(mol1, align=True, remap=True, use_bond_label=True)
 print(f'RMSD with bond types = {result.rmsd:.4f}')
 
 # %%
@@ -320,7 +320,7 @@ relabelled = Molecule.from_symbols(hcho_symbols, hcho_coords,
 
 print('Connectivity only: RMSD =', hcho.conformsd(relabelled, align=True, remap=True).rmsd)
 try:
-    hcho.conformsd(relabelled, align=True, remap=True, use_bond_type=True)
+    hcho.conformsd(relabelled, align=True, remap=True, use_bond_label=True)
 except ValueError as error:
     print('With bond types: ValueError:', error)
 
@@ -344,7 +344,7 @@ for use_atom_label in (False, True):
 # %% [markdown]
 # ## 14. Complexes with several fragments
 #
-# A fragment is a connected piece of the bond graph. By default each molecule must be a single fragment; raise `max_frags` to compare complexes, salts or clusters of molecules. Here an ethanol dimer is compared with a rotated copy that lists the two molecules in the opposite order.
+# A fragment is a connected piece of the bond graph. By default each molecule must be a single fragment; raise `max_frag` to compare complexes, salts or clusters of molecules. Here an ethanol dimer is compared with a rotated copy that lists the two molecules in the opposite order.
 
 # %%
 # Example 14 - An ethanol dimer
@@ -359,14 +359,14 @@ try:
 except ValueError as error:
     print('ValueError:', error)
 
-result = dimer.conformsd(swapped, align=True, remap=True, rebond=True, max_frags=2)
+result = dimer.conformsd(swapped, align=True, remap=True, rebond=True, max_frag=2)
 print(f'RMSD = {result.rmsd:.2e}')
 print('Mapping:', result.mapping)   # the first molecule of dimer is the second of swapped
 
 # %% [markdown]
 # ## 15. Search settings and diagnostics
 #
-# With `align=True, remap=True` the library samples random orientations of `mol1`. The search stops when the best solution has been found `min_freq` times or after `max_trials` orientations. Results are reproducible unless `random=True` seeds the generator from the clock. For conformers, keep the default `min_freq=100`, the value validated on large benchmarks.
+# With `align=True, remap=True` the library samples random orientations of `mol1`. The search stops when the best solution has been found `min_freq` times or after `max_trial` orientations. Results are reproducible unless `random=True` seeds the generator from the clock. For conformers, keep the default `min_freq=100`, the value validated on large benchmarks.
 
 # %%
 # Example 15 - Search settings for clusters
@@ -374,7 +374,7 @@ print('Mapping:', result.mapping)   # the first molecule of dimer is the second 
 mol0 = Molecule.from_file('clusters/Ar24Cl2_1.xyz')
 mol1 = Molecule.from_file('clusters/Ar24Cl2_2.xyz')
 
-for settings in ({}, {'min_freq': 3}, {'max_trials': 20}, {'random': True}):
+for settings in ({}, {'min_freq': 3}, {'max_trial': 20}, {'random': True}):
     result = mol0.atormsd(mol1, align=True, remap=True, **settings)
     print(f'{str(settings):20} RMSD = {result.rmsd:.4f}')
 
@@ -411,7 +411,7 @@ for prune in (False, True):
 #
 # The bond graph says nothing about stereochemistry. The mapping with the lowest RMSD can therefore exchange two equivalent atoms bonded to the same carbon, e.g. two hydrogens of a CH₃ or CH₂ group, in a way that inverts that carbon. Both structures are fine, but a double-ended interpolation between them (NEB, string or IDPP paths, double-ended saddle searches) would have to flatten the carbon on the way, which gives an unstable path.
 #
-# `keep_stereo=True` (only used with `remap=True`) prefers the mappings that keep the configuration of every stereo element, even at a higher RMSD: the handedness of the sp3 centers, the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis and trans positions at a metal), and, with `use_bond_type=True`, the configuration of double bonds, cumulenes and hindered axes (example 17b). Below, the anti and syn (eclipsed) conformers of butane, the end points of a rotation about its central bond, are built in memory and compared. The lowest-RMSD mapping (about 1.46 Å) inverts two carbons; the best mapping that inverts none has an RMSD of about 1.64 Å.
+# `keep_stereo=True` (only used with `remap=True`) prefers the mappings that keep the configuration of every stereo element, even at a higher RMSD: the handedness of the sp3 centers, the ligand arrangement of centers with four to six bonds that are not tetrahedral (e.g. cis and trans positions at a metal), and, with `use_bond_label=True`, the configuration of double bonds, cumulenes and hindered axes (example 17b). Below, the anti and syn (eclipsed) conformers of butane, the end points of a rotation about its central bond, are built in memory and compared. The lowest-RMSD mapping (about 1.46 Å) inverts two carbons; the best mapping that inverts none has an RMSD of about 1.64 Å.
 
 # %%
 # Example 17 - Keep the handedness of sp3 centers
@@ -475,7 +475,7 @@ for j in np.flatnonzero(plain.mapping != kept.mapping):
 # %% [markdown]
 # ### 17b. Double bonds
 #
-# Exchanging the two hydrogens of a =CH₂ group does not invert any center: it turns the double bond by 180°, which an interpolation cannot follow at low energy either. Only the bond types tell which bonds are double, so double bonds are kept only with `use_bond_type=True` (bond type `'2'`, or `'am'` for an amide C–N bond). Below, two structures of 1-butene related by a half-turn of the ethyl group about the C2–C3 bond (C=C–C–C dihedral from 118° to −62°) are compared. Without bond types `keep_stereo=True` only keeps the sp3 centers and gives the lowest-RMSD mapping (about 1.28 Å), which exchanges the =CH₂ hydrogens; with them, the best mapping that keeps the double bond has an RMSD of about 1.33 Å.
+# Exchanging the two hydrogens of a =CH₂ group does not invert any center: it turns the double bond by 180°, which an interpolation cannot follow at low energy either. Only the bond types tell which bonds are double, so double bonds are kept only with `use_bond_label=True` (bond type `'2'`, or `'am'` for an amide C–N bond). Below, two structures of 1-butene related by a half-turn of the ethyl group about the C2–C3 bond (C=C–C–C dihedral from 118° to −62°) are compared. Without bond types `keep_stereo=True` only keeps the sp3 centers and gives the lowest-RMSD mapping (about 1.28 Å), which exchanges the =CH₂ hydrogens; with them, the best mapping that keeps the double bond has an RMSD of about 1.33 Å.
 
 # %%
 # Example 17b - Keep the configuration of double bonds
@@ -519,9 +519,9 @@ mol0 = Molecule.from_symbols(butene_symbols, butene_a, bond_data=butene_bonds, n
 mol1 = Molecule.from_symbols(butene_symbols, butene_b, bond_data=butene_bonds, name='butene_b')
 
 sp3_only = mol0.conformsd(mol1, align=True, remap=True, keep_stereo=True)
-kept = mol0.conformsd(mol1, align=True, remap=True, keep_stereo=True, use_bond_type=True)
+kept = mol0.conformsd(mol1, align=True, remap=True, keep_stereo=True, use_bond_label=True)
 print(f'keep_stereo without bond types (sp3 centers only): {sp3_only.rmsd:.4f} Å')
-print(f'keep_stereo with use_bond_type (also C=C):         {kept.rmsd:.4f} Å')
+print(f'keep_stereo with use_bond_label (also C=C):         {kept.rmsd:.4f} Å')
 
 # Lines of mol0 whose partner in mol1 differs between the two mappings (1-based)
 for j in np.flatnonzero(sp3_only.mapping != kept.mapping):

@@ -31,18 +31,18 @@ implicit none
 contains
 
 subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
-      coords2, min_freq, max_trials, register, error_code)
+      coords2, min_freq, max_trial, register, error_code)
 ! Alignment of two atom clusters by random orientations followed by
 ! alternating assignment and superposition until the assignment is stable
 ! (J. Chem. Inf. Model. 2023, 63, 1157). The search stops when the best
-! local minimum has been found min_freq times or after max_trials trials
+! local minimum has been found min_freq times or after max_trial trials
 ! (the same stopping rules as alignment_conformer::optimize_mapping_conformer).
 ! coords1 and coords2 hold the included atoms only, in the numbering of
 ! atomtypes; the atom permutations stored in register use that numbering.
    type(partition_t), intent(in) :: atomtypes
    type(bool_matrix), dimension(:), intent(in) :: prunes
    real(RK), dimension(:,:), intent(in) :: coords1, coords2
-   integer(IK), intent(in) :: min_freq, max_trials
+   integer(IK), intent(in) :: min_freq, max_trial
    type(register_t), intent(inout) :: register
    integer(IK), intent(out) :: error_code
 
@@ -94,8 +94,8 @@ subroutine optimize_mapping_atoms(atomtypes, prunes, coords1, &
       call count_trial( register, steps)
       call insert_record_mapping( register, mapping1, total_rotation, 0, mapdist)
 
-      ! Stop after max_trials trials
-      if (register%n_trial >= max_trials) exit
+      ! Stop after max_trial trials
+      if (register%n_trial >= max_trial) exit
 
    end do
 

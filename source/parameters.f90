@@ -33,13 +33,13 @@ integer(IK), parameter :: MAX_COORDNUM = 10
 real(RK), parameter :: BOND_TOL_DEFAULT = 0.4_RK
 
 ! Default maximum number of recorded solutions
-integer(IK), parameter :: MAX_RECORDS_DEFAULT = 1
+integer(IK), parameter :: MAX_RECORD_DEFAULT = 1
 ! Default maximum number of random trials
-integer(IK), parameter :: MAX_TRIALS_DEFAULT = 10000
+integer(IK), parameter :: MAX_TRIAL_DEFAULT = 10000
 
 ! Default maximum number of molecular fragments (connected components of
 ! the bond graph of the included atoms) allowed by conformsd
-integer(IK), parameter :: MAX_FRAGS_DEFAULT = 1
+integer(IK), parameter :: MAX_FRAG_DEFAULT = 1
 
 ! Default minimum mapping frequencies
 integer(IK), parameter :: MIN_FREQ_ATO_DEFAULT = 10

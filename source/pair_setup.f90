@@ -25,7 +25,7 @@ module pair_setup
 ! With keepstereo_flag and remap_flag, prepare_bonded_pair also tags the
 ! sp3 centers of both molecules (see stereo_tags), including those that
 ! keep a single excluded neighbour (a CH seen without its hydrogen), and
-! with usebondtype_flag the E/Z configuration of their double bonds. The
+! with usebondlabel_flag the E/Z configuration of their double bonds. The
 ! searches use the tags of the included atoms; repair_pair_mapping then
 ! keeps the handedness of the results that did not come from a stereo
 ! search (the isomer solutions), and complete_pair_mapping that of the
@@ -38,7 +38,7 @@ module pair_setup
 ! bindings can return the code; the programs pass it to stop_on_pair_error,
 ! which turns it into a message.
 ! They read the run options from flags (heavy_flag, massweight_flag,
-! mirror_flag, align_flag, rebond_flag, usebondtype_flag, keepstereo_flag,
+! mirror_flag, align_flag, rebond_flag, usebondlabel_flag, keepstereo_flag,
 ! remap_flag), which the caller must set first.
 use, intrinsic :: iso_fortran_env, only: error_unit
 use parameters
@@ -93,7 +93,7 @@ type :: molpair_t
    ! Bond graphs of the included atoms, their numbers of fragments and the
    ! maximum allowed (only set by prepare_bonded_pair)
    type(adjc_t), dimension(:), allocatable :: adjcs1, adjcs2
-   integer(IK) :: n_frag1 = 0, n_frag2 = 0, max_frags = 0
+   integer(IK) :: n_frag1 = 0, n_frag2 = 0, max_frag = 0
    ! Weights of the included atoms, normalised to sum 1
    real(RK), dimension(:), allocatable :: weights1, weights2
    ! Linear transformation applied to molecule 2 (MIRROR_MATRIX or
@@ -139,21 +139,21 @@ subroutine prepare_atom_pair(atoms1, atoms2, bonds1, bonds2, pair, error_code)
    call set_coordinates(pair)
 end subroutine
 
-subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frags, pair, error_code)
+subroutine prepare_bonded_pair(atoms1, atoms2, bonds1, bonds2, max_frag, pair, error_code)
 ! Prepare two molecules with bond graphs (conformsd, isormsd). Fails, in
 ! this order of checks, with ERROR_NOT_ISOMERS, then (only with
-! usebondtype_flag) ERROR_UNDEFINED_BOND_TYPE or
+! usebondlabel_flag) ERROR_UNDEFINED_BOND_TYPE or
 ! ERROR_INVALID_BOND_TYPE, then ERROR_TOO_MANY_FRAGMENTS
-! when either molecule has more than max_frags fragments (pair%n_frag1
+! when either molecule has more than max_frag fragments (pair%n_frag1
 ! and pair%n_frag2 tell which). With keepstereo_flag and remap_flag it
 ! also sets the stereo tags (set_stereo_tags).
    type(atom_t), dimension(:), intent(in) :: atoms1, atoms2
    type(bond_t), dimension(:), intent(in) :: bonds1, bonds2
-   integer(IK), intent(in) :: max_frags
+   integer(IK), intent(in) :: max_frag
    type(molpair_t), intent(out) :: pair
    integer(IK), intent(out) :: error_code
 
-   pair%max_frags = max_frags
+   pair%max_frag = max_frag
 
    call set_atoms(atoms1, atoms2, bonds1, bonds2, pair, error_code)
    if (error_code /= SUCCESS) return
@@ -224,7 +224,7 @@ subroutine set_bond_graphs(pair, error_code)
 ! Bond graphs of the included atoms (bonds to excluded atoms are dropped),
 ! with the bonds perceived from geometry with rebond_flag. Fails with
 ! ERROR_UNDEFINED_BOND_TYPE or ERROR_INVALID_BOND_TYPE
-! (only with usebondtype_flag), then with ERROR_TOO_MANY_FRAGMENTS.
+! (only with usebondlabel_flag), then with ERROR_TOO_MANY_FRAGMENTS.
    type(molpair_t), intent(inout) :: pair
    integer(IK), intent(out) :: error_code
 
@@ -236,7 +236,7 @@ subroutine set_bond_graphs(pair, error_code)
       call rebond_atoms(pair%atoms2(1:pair%n_atom2), pair%bonds2)
    end if
 
-   ! With usebondtype_flag, reject invalid bond types between included
+   ! With usebondlabel_flag, reject invalid bond types between included
    ! atoms (ERROR_UNDEFINED_BOND_TYPE or
    ! ERROR_INVALID_BOND_TYPE)
    call check_bondtypes(pair%atomset1, pair%n_padding, pair%bonds1, error_code)
@@ -244,7 +244,7 @@ subroutine set_bond_graphs(pair, error_code)
    call check_bondtypes(pair%atomset2, pair%n_padding, pair%bonds2, error_code)
    if (error_code /= SUCCESS) return
 
-   ! Without usebondtype_flag only connectivity counts: adjacency_from_bonds
+   ! Without usebondlabel_flag only connectivity counts: adjacency_from_bonds
    ! makes every bond UNDEFINED_BOND_TYPE. With it, two atom pairs match
    ! when both are unbonded or bonded with the same type, so bond types
    ! guide the HNA refinement and count in the adjacency difference; bonds
@@ -258,7 +258,7 @@ subroutine set_bond_graphs(pair, error_code)
    ! the bond graph of the included atoms, which is what the search uses)
    pair%n_frag1 = count_fragments(pair%adjcs1)
    pair%n_frag2 = count_fragments(pair%adjcs2)
-   if (pair%n_frag1 > pair%max_frags .or. pair%n_frag2 > pair%max_frags) then
+   if (pair%n_frag1 > pair%max_frag .or. pair%n_frag2 > pair%max_frag) then
       error_code = ERROR_TOO_MANY_FRAGMENTS
       return
    end if
@@ -400,12 +400,12 @@ end subroutine
 
 subroutine candidate_units(adjcs, partner, axis, kind, n_hidden)
 ! The two-ended units of adjcs (stereo_tags::stereo_units: double bonds,
-! cumulenes, hindered axes), or none without usebondtype_flag
+! cumulenes, hindered axes), or none without usebondlabel_flag
    type(adjc_t), dimension(:), intent(in) :: adjcs
    integer(IK), dimension(:), allocatable, intent(out) :: partner, axis, kind
    integer(IK), dimension(:), intent(in), optional :: n_hidden
 
-   if (usebondtype_flag) then
+   if (usebondlabel_flag) then
       call stereo_units(adjcs, partner, axis, kind, n_hidden)
    else
       allocate (partner(size(adjcs)), axis(size(adjcs)), kind(size(adjcs)))
@@ -417,7 +417,7 @@ end subroutine
 
 subroutine tag_pair_graphs(pair, adjcs1, adjcs2, stereo)
 ! Stereo tags (tetrahedral and polyhedral centers and, with
-! usebondtype_flag, units) of the included atoms for the bond graphs
+! usebondlabel_flag, units) of the included atoms for the bond graphs
 ! adjcs1 and adjcs2 of pair: its own
 ! graphs, or graphs edited to agree with each other
 ! (alignment_isomer::refine_isomer_records), where the atoms whose bonds
@@ -575,16 +575,16 @@ subroutine stop_on_pair_error(pair, error_code)
    else if (error_code == ERROR_NOT_ISOMERS) then
       write (error_unit, '(A)') 'These molecules are not isomers'
    else if (error_code == ERROR_UNDEFINED_BOND_TYPE) then
-      write (error_unit, '(A)') 'Bonds of undefined type cannot be compared (see -usebondtype)'
+      write (error_unit, '(A)') 'Bonds of undefined type cannot be compared (see -usebondlabel)'
    else if (error_code == ERROR_INVALID_BOND_TYPE) then
       write (error_unit, '(A)') 'Invalid bond type between compared atoms'
    else if (error_code == ERROR_TOO_MANY_FRAGMENTS) then
-      if (pair%n_frag1 > pair%max_frags) then
+      if (pair%n_frag1 > pair%max_frag) then
          write (error_unit, '(A,1X,I0,1X,A,1X,I0,A)') 'First molecule has', pair%n_frag1, &
-               'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
+               'fragments, more than the maximum of', pair%max_frag, ' (see -maxfrag)'
       else
          write (error_unit, '(A,1X,I0,1X,A,1X,I0,A)') 'Second molecule has', pair%n_frag2, &
-               'fragments, more than the maximum of', pair%max_frags, ' (see -maxfrags)'
+               'fragments, more than the maximum of', pair%max_frag, ' (see -maxfrag)'
       end if
    else if (error_code == ERROR_ATOM_TYPE_MISMATCH) then
       write (error_unit, '(A)') 'Atoms do not match'

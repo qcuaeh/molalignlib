@@ -51,7 +51,7 @@ real(RK) :: rmsd
 real(RK) :: rotquat(4)
 real(RK), dimension(:,:), allocatable :: full_coords2r
 integer(IK), dimension(:), allocatable :: mapping1, full_mapping1
-integer(IK) :: max_records, max_trials, min_freq
+integer(IK) :: max_record, max_trial, min_freq
 integer(IK) :: in_unit
 integer(IK) :: error_code
 integer(IK) :: i
@@ -69,9 +69,9 @@ printstats_flag = .FALSE.
 printmapping_flag = .FALSE.
 coords_flag = .FALSE.
 
-max_records = MAX_RECORDS_DEFAULT
+max_record = MAX_RECORD_DEFAULT
 min_freq = MIN_FREQ_ATO_DEFAULT
-max_trials = MAX_TRIALS_DEFAULT
+max_trial = MAX_TRIAL_DEFAULT
 prune_procedure => prune_none
 
 ! Print the usage when no arguments are given
@@ -104,10 +104,10 @@ do while (get_arg(arg))
       mirror_flag = .TRUE.
    case ('-minfreq')
       call read_optarg(arg, min_freq, 1)
-   case ('-maxtrials')
-      call read_optarg( arg, max_trials, 1)
-   case ('-maxrecords')
-      call read_optarg( arg, max_records, 1)
+   case ('-maxtrial')
+      call read_optarg( arg, max_trial, 1)
+   case ('-maxrecord')
+      call read_optarg( arg, max_record, 1)
    case ('-coords')
       coords_flag = .TRUE.
       call read_optarg( arg, out_format)
@@ -156,9 +156,9 @@ if (remap_flag) then
 
    if (align_flag) then
 
-      call allocate_register( register, max_records)
+      call allocate_register( register, max_record)
       call optimize_mapping_atoms( pair%atomtypes, prunes, &
-            pair%wcoords1, pair%wcoords2, min_freq, max_trials, register, error_code)
+            pair%wcoords1, pair%wcoords2, min_freq, max_trial, register, error_code)
       if (error_code /= 0) then
          write (error_unit, '(A)') 'Error: Assignment failed'
          stop
@@ -231,10 +231,10 @@ subroutine print_usage()
    call print_option('-mirror', 'Reflect cluster 2 (x -> -x) before comparison')
    call print_option('-minfreq N', 'Stop once the best solution is found N times (default: ' &
          // str(MIN_FREQ_ATO_DEFAULT) // ')')
-   call print_option('-maxtrials N', 'Stop after at most N random orientations (default: ' &
-         // str(MAX_TRIALS_DEFAULT) // ')')
-   call print_option('-maxrecords N', 'Record the N lowest RMSDs found (default: ' &
-         // str(MAX_RECORDS_DEFAULT) // ')')
+   call print_option('-maxtrial N', 'Stop after at most N random orientations (default: ' &
+         // str(MAX_TRIAL_DEFAULT) // ')')
+   call print_option('-maxrecord N', 'Record the N lowest RMSDs found (default: ' &
+         // str(MAX_RECORD_DEFAULT) // ')')
    call print_option('-coords FORMAT', 'Write the coordinates of cluster 2 to stdout in FORMAT (xyz, sdf or mol2)')
    call print_option('-printmapping', 'Print the 1-based atom permutation after each RMSD')
    call print_option('-printstats', 'Print optimisation statistics (needs -align -remap)')

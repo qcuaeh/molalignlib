@@ -21,7 +21,7 @@ module bond_types
 ! (through their integer codes): two bonds match when their labels are
 ! the same string and differ otherwise, so 3/2, 1.5 and 6/4 are three
 ! different types, and no type is "closer" to another. The one exception
-! is keepstereo_flag with usebondtype_flag, which reads 2 and am as planar
+! is keepstereo_flag with usebondlabel_flag, which reads 2 and am as planar
 ! (E/Z) bonds and ax as a chiral axis (PLANAR_BOND_LABELS and
 ! AXIAL_BOND_LABELS in stereo_tags).
 !

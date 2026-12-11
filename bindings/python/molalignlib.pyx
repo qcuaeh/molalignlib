@@ -35,7 +35,7 @@ Bond types
 A bond type is a label (a short string such as "1", "ab" or "3/2")
 passed to the library as an integer code; bond_type_code and
 bond_type_label convert between the two. The library compares the codes
-literally, with one exception: keep_stereo with use_bond_type reads "2"
+literally, with one exception: keep_stereo with use_bond_label reads "2"
 (double bond), "am" (amide C-N bond, read as a double bond) and "ax"
 (single bond with hindered rotation) to find double bonds, cumulenes and
 chiral axes. The blank label "" stands for the undefined type, which cannot
@@ -64,12 +64,12 @@ bonded when closer than the sum of their covalent radii plus bond_tol
 from geometry: the bonds given for them are kept.
 
 RMSDResult
-    Return value of the comparison methods. By default (max_records not given) only
+    Return value of the comparison methods. By default (max_record not given) only
     the single best solution is computed and returned as one RMSDResult.
-    When max_records is given explicitly, a list of up to max_records
+    When max_record is given explicitly, a list of up to max_record
     RMSDResult objects is returned instead, best first (even when
-    max_records=1, which gives a list of length 1). The returned list may
-    be shorter than max_records if the library did not find that many
+    max_record=1, which gives a list of length 1). The returned list may
+    be shorter than max_record if the library did not find that many
     distinct solutions.
 """
 
@@ -113,8 +113,8 @@ cdef extern from "molalignlib.h":
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag,
         bint printstats_flag, bint random_flag,
-        bint prune_flag, double prune_tol, int min_freq, int max_trials,
-        int max_records,
+        bint prune_flag, double prune_tol, int min_freq, int max_trial,
+        int max_record,
         double *rmsd_list, int *mapping_list,
         double *transform_list, int *n_record, int *error_code)
 
@@ -125,10 +125,10 @@ cdef extern from "molalignlib.h":
         int n_bond2, const int *bond_data2,
         bint align_flag, bint remap_flag, bint heavy_flag, bint massweight_flag,
         bint mirror_flag, bint useatomlabel_flag, bint rebond_flag, double bond_tol,
-        bint usebondtype_flag, bint keepstereo_flag, bint prune_flag,
+        bint usebondlabel_flag, bint keepstereo_flag, bint prune_flag,
         bint printstats_flag, bint printassigntree_flag, bint random_flag,
-        int min_freq, int max_trials, int max_frags,
-        int max_records,
+        int min_freq, int max_trial, int max_frag,
+        int max_record,
         double *rmsd_list, int *mapping_list,
         double *transform_list, int *n_record, int *error_code)
 
@@ -146,18 +146,18 @@ _ERROR_MESSAGES = {
     MOLALIGNLIB_ERROR_NOT_ISOMERS: "Molecules are not isomers (different atom counts or compositions).",
     MOLALIGNLIB_ERROR_ATOM_TYPE_MISMATCH: "Atom type mismatch between the two molecules.",
     MOLALIGNLIB_ERROR_TOO_MANY_FRAGMENTS: "One or both molecules have more molecular fragments "
-       "(connected components of the bond graph) than max_frags.",
+       "(connected components of the bond graph) than max_frag.",
     MOLALIGNLIB_ERROR_BOND_MISMATCH: "Bond connectivity mismatch between the two conformers, or bond "
-       "type mismatch when usebondtype_flag=True (only raised when remap_flag=False).",
+       "type mismatch when usebondlabel_flag=True (only raised when remap_flag=False).",
     MOLALIGNLIB_ERROR_NOT_CONFORMERS: "Molecules are not conformers (same composition but different "
-       "bond graphs, or different bond types when usebondtype_flag=True; only raised when "
+       "bond graphs, or different bond types when usebondlabel_flag=True; only raised when "
        "remap_flag=True).",
     MOLALIGNLIB_ERROR_ASSIGNMENT_FAILED: "Assignment failed (pruning tolerance might be too tight).",
     MOLALIGNLIB_ERROR_INVALID_BOUND: "A bound parameter is out of range.",
     MOLALIGNLIB_ERROR_INVALID_BOND_TYPE: "Invalid bond type code between compared atoms (not the "
-       "code of any bond type label; only raised when usebondtype_flag=True).",
+       "code of any bond type label; only raised when usebondlabel_flag=True).",
     MOLALIGNLIB_ERROR_UNDEFINED_BOND_TYPE: "Bond of undefined type between compared atoms; it "
-       "cannot be compared when usebondtype_flag=True.",
+       "cannot be compared when usebondlabel_flag=True.",
     # No longer returned by the library (keepstereo_flag and prune_flag can
     # be combined); kept because molalignlib.h still defines the code
     MOLALIGNLIB_ERROR_INCOMPATIBLE_OPTIONS: "Incompatible options.",
@@ -227,17 +227,17 @@ cdef _raise_on_error(int err, str func_name):
         )
 
 
-cdef int _alloc_buffers(int max_records, int n_atom,
+cdef int _alloc_buffers(int max_record, int n_atom,
                          double **rmsd_list, int **mapping_list,
                          double **transform_list) except -1:
     """
-    Allocate the three output buffers for max_records records of n_atom
+    Allocate the three output buffers for max_record records of n_atom
     mapping entries. Returns 0; on failure frees any allocated buffer and
     raises MemoryError.
     """
-    rmsd_list[0]      = <double *>malloc(max_records * sizeof(double))
-    mapping_list[0]  = <int *>malloc(max_records * n_atom * sizeof(int))
-    transform_list[0] = <double *>malloc(max_records * 16 * sizeof(double))
+    rmsd_list[0]      = <double *>malloc(max_record * sizeof(double))
+    mapping_list[0]  = <int *>malloc(max_record * n_atom * sizeof(int))
+    transform_list[0] = <double *>malloc(max_record * 16 * sizeof(double))
 
     if rmsd_list[0] == NULL or mapping_list[0] == NULL or transform_list[0] == NULL:
         if rmsd_list[0] != NULL: free(rmsd_list[0])
@@ -285,8 +285,8 @@ def _atormsd(
     bint   prune_flag,
     prune_tol,
     int    min_freq,
-    int    max_trials,
-    int    max_records = 1,
+    int    max_trial,
+    int    max_record = 1,
 ):
     """
     Thin wrapper around the C ``molalignlib_atormsd`` function (see molalignlib.h
@@ -299,10 +299,10 @@ def _atormsd(
         1 to 104, or 0 for a dummy atom (kept and paired, never compared).
     coords1, coords2 : float64 array, shape (n, 3)
         Cartesian coordinates in Angstrom.
-    min_freq, max_trials : int
+    min_freq, max_trial : int
         Convergence frequency and maximum number of random orientations of
         the search; both must be >= 1.
-    max_records : int, default 1
+    max_record : int, default 1
         Maximum number of ranked candidate solutions to return (>= 1).
         Records beyond the first are only ever produced when both
         ``align_flag`` and ``remap_flag`` are true; otherwise exactly one
@@ -331,11 +331,11 @@ def _atormsd(
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_record`` (<= max_records) is however many distinct solutions the
+    ``n_record`` (<= max_record) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
-    _validate_counts(min_freq=min_freq, max_trials=max_trials, max_records=max_records)
+    _validate_counts(min_freq=min_freq, max_trial=max_trial, max_record=max_record)
 
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
@@ -359,7 +359,7 @@ def _atormsd(
     cdef double *rmsd_list
     cdef int    *mapping_list
     cdef double *transform_list
-    _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
+    _alloc_buffers(max_record, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
         molalignlib_atormsd(
@@ -372,8 +372,8 @@ def _atormsd(
             align_flag, remap_flag, heavy_flag, massweight_flag,
             mirror_flag, useatomlabel_flag,
             printstats_flag, random_flag,
-            prune_flag, c_prune_tol, min_freq, max_trials,
-            max_records,
+            prune_flag, c_prune_tol, min_freq, max_trial,
+            max_record,
             rmsd_list, mapping_list,
             transform_list, &n_record, &err,
         )
@@ -410,16 +410,16 @@ def _conformsd(
     bint useatomlabel_flag = False,
     bint rebond_flag   = False,
     bond_tol                          = None,
-    bint usebondtype_flag = False,
+    bint usebondlabel_flag = False,
     bint keepstereo_flag = False,
     bint prune_flag    = False,
     bint printstats_flag    = False,
     bint printassigntree_flag = False,
     bint random_flag   = False,
     int  min_freq      = 100,
-    int  max_trials    = 10000,
-    int  max_frags     = 1,
-    int  max_records     = 1,
+    int  max_trial    = 10000,
+    int  max_frag     = 1,
+    int  max_record     = 1,
 ):
     """
     Thin wrapper around the C ``molalignlib_conformsd`` function (see
@@ -436,13 +436,13 @@ def _conformsd(
         ``[[a1, a2, bond_type], ...]`` (1-based atom indices); every row is
         a bond. bond_type is the code of a bond type label (see "Bond
         types" in molalignlib.h), compared literally; it is only used with
-        ``usebondtype_flag``, and any value is accepted without it.
+        ``usebondlabel_flag``, and any value is accepted without it.
         Pass ``None`` (or omit) when ``rebond_flag=True``; in that case the
         library derives connectivity from geometry.
     bond_tol : float or None, default None
         Bond detection tolerance (Angstrom) for geometry-based connectivity;
         None means ``BOND_TOL_DEFAULT``. Ignored when rebond_flag=False.
-    usebondtype_flag : bool, default False
+    usebondlabel_flag : bool, default False
         Use the bond types (third column of ``bond_data``) to guide atom
         matching. The labels are compared literally, so both molecules must
         give the same bond the same label; only ``keepstereo_flag`` reads a
@@ -452,7 +452,7 @@ def _conformsd(
         two hydrogens of a methyl group in a way that an interpolation
         could only follow through a planar CH3): sp3 centers, centers with
         four to six bonds fitted to ideal shapes, and with
-        ``usebondtype_flag`` double bonds, cumulenes and "ax" bonds. Only
+        ``usebondlabel_flag`` double bonds, cumulenes and "ax" bonds. Only
         used when ``remap_flag`` is true. Can be combined with
         ``prune_flag``.
     prune_flag : bool, default False
@@ -470,15 +470,15 @@ def _conformsd(
         found this many times; also the threshold on the ratio of
         total to partial assignment combinations above which that search is
         used instead of exhaustive enumeration. Must be >= 1.
-    max_trials : int, default 10000
+    max_trial : int, default 10000
         Maximum number of random orientations (>= 1).
-    max_frags : int, default 1
+    max_frag : int, default 1
         Maximum number of molecular fragments (connected components of the
         bond graph of the compared atoms, i.e. without the dummy atoms and
         the ``heavy_flag`` exclusions) allowed in each molecule (>= 1). An atom without bonds
         is a fragment of its own, so a molecule without bonds has as many
         fragments as atoms. Exceeding it raises ValueError.
-    max_records : int, default 1
+    max_record : int, default 1
         Maximum number of ranked candidate solutions to return (>= 1).
         Records beyond the first are only ever produced when both
         ``align_flag`` and ``remap_flag`` are true; otherwise exactly one
@@ -504,12 +504,12 @@ def _conformsd(
         includes the reflection (determinant -1). With ``align_flag=False``
         it is the identity, or just the reflection when mirroring.
 
-    ``n_record`` (<= max_records) is however many distinct solutions the
+    ``n_record`` (<= max_record) is however many distinct solutions the
     library actually found; it may be smaller than requested.
     """
     _validate_atoms(atom_data1, coords1, atom_data2, coords2)
-    _validate_counts(min_freq=min_freq, max_trials=max_trials,
-                     max_frags=max_frags, max_records=max_records)
+    _validate_counts(min_freq=min_freq, max_trial=max_trial,
+                     max_frag=max_frag, max_record=max_record)
 
     cdef int n1 = atom_data1.shape[0]
     cdef int n2 = atom_data2.shape[0]
@@ -540,7 +540,7 @@ def _conformsd(
     cdef double *rmsd_list
     cdef int    *mapping_list
     cdef double *transform_list
-    _alloc_buffers(max_records, n_padding, &rmsd_list, &mapping_list, &transform_list)
+    _alloc_buffers(max_record, n_padding, &rmsd_list, &mapping_list, &transform_list)
 
     try:
         molalignlib_conformsd(
@@ -556,10 +556,10 @@ def _conformsd(
             <const int    *>bd2.data,
             align_flag, remap_flag, heavy_flag, massweight_flag,
             mirror_flag, useatomlabel_flag, rebond_flag, c_bond_tol,
-            usebondtype_flag, keepstereo_flag, prune_flag,
+            usebondlabel_flag, keepstereo_flag, prune_flag,
             printstats_flag, printassigntree_flag, random_flag,
-            min_freq, max_trials, max_frags,
-            max_records,
+            min_freq, max_trial, max_frag,
+            max_record,
             rmsd_list, mapping_list,
             transform_list, &n_record, &err,
         )
@@ -697,10 +697,10 @@ def bond_type_code(label):
     A label is a digit 1-9, a letter followed by a letter or a digit, or a
     digit, one of the separators / : - . , and a digit. The library only
     checks whether two labels are the same string, except that keep_stereo
-    with use_bond_type reads "2" and "am" as double bonds and "ax" as a
+    with use_bond_label reads "2" and "am" as double bonds and "ax" as a
     single bond with hindered rotation. The blank label "" stands for the
     undefined type and gives a code of its own, which cannot be compared
-    with use_bond_type.
+    with use_bond_label.
     """
     s = str(label).strip().lower()
     if not s:
@@ -842,17 +842,17 @@ class RMSDResult(object):
         return "RMSDResult(rmsd={:.6f})".format(self.rmsd)
 
 
-def _make_results(rmsd_vals, maps, tfs, max_records):
+def _make_results(rmsd_vals, maps, tfs, max_record):
     """
     Pack the arrays returned by the low-level wrappers into RMSDResult
-    objects: a single RMSDResult (the best) when max_records is None, i.e.
+    objects: a single RMSDResult (the best) when max_record is None, i.e.
     not given by the caller, or a list of them, best first, otherwise.
     """
     results = [
         RMSDResult(rmsd=rmsd_vals[i], mapping=maps[i], transform=tfs[i])
         for i in range(len(rmsd_vals))
     ]
-    if max_records is None:
+    if max_record is None:
         return results[0]
     return results
 
@@ -1045,7 +1045,7 @@ class Molecule(object):
         bond_data : array of shape (b, 3), optional
             ``[[a1, a2, bond_type], ...]`` with 1-based atom indices; every
             row is a bond. bond_type is a bond type code (see
-            bond_type_code), only used with ``use_bond_type=True``.
+            bond_type_code), only used with ``use_bond_label=True``.
             Defaults to no bonds. Required by conformsd unless
             connectivity is inferred with ``rebond=True``.
 
@@ -1204,21 +1204,21 @@ class Molecule(object):
         prune=False,
         prune_tol=None,
         min_freq=10,
-        max_trials=10000,
-        max_records=None,
+        max_trial=10000,
+        max_record=None,
     ):
         """
         Compare as unstructured atom clusters; bonds are ignored. This
         molecule (self) is the reference: other is aligned and reordered
         onto it (see RMSDResult.apply_to).
 
-        By default (max_records not given) returns the best solution as a
-        single RMSDResult. When max_records is given, returns a list of up to
-        max_records RMSDResult, best (lowest RMSD) first, even for
-        max_records=1. Records beyond the first are only ever produced when
+        By default (max_record not given) returns the best solution as a
+        single RMSDResult. When max_record is given, returns a list of up to
+        max_record RMSDResult, best (lowest RMSD) first, even for
+        max_record=1. Records beyond the first are only ever produced when
         both align=True and remap=True; otherwise the list always has
-        length 1 regardless of max_records. The list may be shorter than
-        max_records if the library did not find that many distinct solutions.
+        length 1 regardless of max_record. The list may be shorter than
+        max_record if the library did not find that many distinct solutions.
 
         Dummy atoms are never compared, and with heavy_only=True neither
         are hydrogens, so the two molecules may differ in their numbers of
@@ -1233,8 +1233,8 @@ class Molecule(object):
         2*sqrt(3)*prune_tol. prune_tol is ignored when prune=False.
 
         The search over random orientations stops once the best solution
-        has been found min_freq times, or after max_trials orientations
-        (min_freq, max_trials and max_records must be >= 1).
+        has been found min_freq times, or after max_trial orientations
+        (min_freq, max_trial and max_record must be >= 1).
         random=True seeds it from the clock (otherwise results are
         reproducible), and print_stats=True prints its statistics.
         """
@@ -1257,10 +1257,10 @@ class Molecule(object):
             prune_flag=prune,
             prune_tol=prune_tol,
             min_freq=min_freq,
-            max_trials=max_trials,
-            max_records=1 if max_records is None else max_records,
+            max_trial=max_trial,
+            max_record=1 if max_record is None else max_record,
         )
-        return _make_results(rmsd_vals, maps, tfs, max_records)
+        return _make_results(rmsd_vals, maps, tfs, max_record)
 
     # -- conformsd ----------------------------------------------------------
 
@@ -1275,14 +1275,14 @@ class Molecule(object):
         use_atom_label=False,
         rebond=False,
         bond_tol=None,
-        use_bond_type=False,
+        use_bond_label=False,
         print_stats=False,
         print_assignment_tree=False,
         random=False,
         min_freq=100,
-        max_trials=10000,
-        max_frags=1,
-        max_records=None,
+        max_trial=10000,
+        max_frag=1,
+        max_record=None,
         keep_stereo=False,
         prune=False,
     ):
@@ -1292,13 +1292,13 @@ class Molecule(object):
         molecule (self) is the reference: other is aligned and reordered
         onto it (see RMSDResult.apply_to).
 
-        By default (max_records not given) returns the best solution as a
-        single RMSDResult. When max_records is given, returns a list of up to
-        max_records RMSDResult, best (lowest RMSD) first, even for
-        max_records=1. Records beyond the first are only ever produced when
+        By default (max_record not given) returns the best solution as a
+        single RMSDResult. When max_record is given, returns a list of up to
+        max_record RMSDResult, best (lowest RMSD) first, even for
+        max_record=1. Records beyond the first are only ever produced when
         both align=True and remap=True; otherwise the list always has
-        length 1 regardless of max_records. The list may be shorter than
-        max_records if the library did not find that many distinct solutions.
+        length 1 regardless of max_record. The list may be shorter than
+        max_record if the library did not find that many distinct solutions.
 
         Dummy atoms are never compared, and with heavy_only=True neither
         are hydrogens, so the two molecules may differ in their numbers of
@@ -1315,7 +1315,7 @@ class Molecule(object):
         from geometry: their bonds in the bond table are kept. bond_tol is
         ignored when rebond=False.
 
-        max_frags (>= 1, default 1) is the maximum number of molecular
+        max_frag (>= 1, default 1) is the maximum number of molecular
         fragments (connected components of the bond graph of the compared
         atoms, i.e. without the dummy atoms and the heavy_only exclusions)
         allowed in each molecule; a ValueError is raised if either
@@ -1323,7 +1323,7 @@ class Molecule(object):
         so with the default a molecule of two or more compared atoms must
         have bonds connecting all of them.
 
-        use_bond_type=True also uses the bond types to guide atom
+        use_bond_label=True also uses the bond types to guide atom
         matching. The labels are compared literally, so the same bond must
         be given the same label in both molecules; only keep_stereo reads a
         meaning into "2", "am" and "ax" (see below). Bonds of undefined type
@@ -1335,7 +1335,7 @@ class Molecule(object):
         exceeds min_freq times the sum of partial combinations, exhaustive
         enumeration otherwise. The random search stops once the best
         solution has been found min_freq times, or after
-        max_trials orientations. min_freq, max_trials and max_records must
+        max_trial orientations. min_freq, max_trial and max_record must
         be >= 1. The default min_freq=100 is the value
         validated on the CCD and BIRD benchmarks. random=True seeds the
         search from the clock (otherwise results are reproducible),
@@ -1349,7 +1349,7 @@ class Molecule(object):
         a planar geometry. The elements are the sp3 centers (handedness),
         the centers with four to six bonds that are not tetrahedral, fitted
         to ideal shapes (ligand arrangement, e.g. cis/trans), and with
-        use_bond_type=True the double bonds (bond types "2" and "am", E/Z),
+        use_bond_label=True the double bonds (bond types "2" and "am", E/Z),
         cumulenes and bonds of type "ax" (sense of the chiral axis). The
         configuration of each element is read once from the coordinates
         (distorted or nearly planar elements are not constrained), and the
@@ -1381,7 +1381,7 @@ class Molecule(object):
             massweight_flag=mass_weight,
             mirror_flag=mirror,
             useatomlabel_flag=use_atom_label,
-            usebondtype_flag=use_bond_type,
+            usebondlabel_flag=use_bond_label,
             keepstereo_flag=keep_stereo,
             prune_flag=prune,
             rebond_flag=rebond,
@@ -1390,11 +1390,11 @@ class Molecule(object):
             printassigntree_flag=print_assignment_tree,
             random_flag=random,
             min_freq=min_freq,
-            max_trials=max_trials,
-            max_frags=max_frags,
-            max_records=1 if max_records is None else max_records,
+            max_trial=max_trial,
+            max_frag=max_frag,
+            max_record=1 if max_record is None else max_record,
         )
-        return _make_results(rmsd_vals, maps, tfs, max_records)
+        return _make_results(rmsd_vals, maps, tfs, max_record)
 
     def __repr__(self):
         return "Molecule(name={!r}, n_atom={}, n_bond={})".format(

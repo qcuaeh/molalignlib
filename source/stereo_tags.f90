@@ -17,7 +17,7 @@
 module stereo_tags
 ! Local stereochemistry of atom mappings (keepstereo_flag): the
 ! configuration of tetrahedral centers, polyhedral centers and, with
-! usebondtype_flag (only bond types tell which bonds are double or
+! usebondlabel_flag (only bond types tell which bonds are double or
 ! hindered), two-ended units: double bonds, cumulenes and hindered axes.
 !
 ! A mapping can match the bond graphs and still describe a path that a
